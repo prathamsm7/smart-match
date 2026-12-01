@@ -32,7 +32,11 @@ export {
   parseEndInterviewConfirmation,
 } from "./conversation";
 
-export { buildInterviewerPrompt, buildInterviewGreeting } from "./prompt";
+export {
+  buildInterviewerPrompt,
+  buildInterviewGreeting,
+  type InterviewPromptOptions,
+} from "./prompt";
 
 export {
   buildInterviewAgentSettings,

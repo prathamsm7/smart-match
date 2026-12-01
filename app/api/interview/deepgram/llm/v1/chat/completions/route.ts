@@ -4,6 +4,7 @@ import {
   verifyInterviewLlmProxyToken,
 } from "@/lib/deepgram/llmProxyAuth";
 import { DEEPGRAM_BYO_THINK } from "@/lib/deepgram/constants";
+import { sanitizeOpenAiChatCompletionsBody } from "@/lib/deepgram/openaiProxy";
 
 const OPENAI_CHAT_COMPLETIONS_URL =
   "https://api.openai.com/v1/chat/completions";
@@ -46,6 +47,7 @@ export async function POST(req: Request) {
   }
 
   const model = parsedBody.model?.trim() || DEEPGRAM_BYO_THINK.model;
+  const openAiBody = sanitizeOpenAiChatCompletionsBody(parsedBody, model);
 
   const openaiRes = await fetch(OPENAI_CHAT_COMPLETIONS_URL, {
     method: "POST",
@@ -53,7 +55,7 @@ export async function POST(req: Request) {
       Authorization: `Bearer ${openAiKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ ...parsedBody, model }),
+    body: JSON.stringify(openAiBody),
   });
 
   const contentType =

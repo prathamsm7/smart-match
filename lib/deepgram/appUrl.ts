@@ -1,4 +1,4 @@
-import { DEEPGRAM_LLM_PROXY_PUBLIC_BASE_URL } from "./constants";
+import { getDeepgramLlmProxyPublicBaseUrl } from "./constants";
 
 /**
  * Public base URL for Deepgram to reach our OpenAI-compatible LLM proxy.
@@ -39,11 +39,9 @@ export function isPubliclyReachableBaseUrl(baseUrl: string): boolean {
  */
 export function resolveByoProxyBaseUrl(req?: Request): string {
   const requestBase = getAppBaseUrl(req);
-  if (
-    !isPubliclyReachableBaseUrl(requestBase) &&
-    DEEPGRAM_LLM_PROXY_PUBLIC_BASE_URL
-  ) {
-    return DEEPGRAM_LLM_PROXY_PUBLIC_BASE_URL.replace(/\/$/, "");
+  const tunnelBaseUrl = getDeepgramLlmProxyPublicBaseUrl();
+  if (!isPubliclyReachableBaseUrl(requestBase) && tunnelBaseUrl) {
+    return tunnelBaseUrl;
   }
   return requestBase;
 }

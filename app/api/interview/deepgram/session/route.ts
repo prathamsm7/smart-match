@@ -4,7 +4,10 @@ import {
   type InterviewThinkMode,
 } from "@/lib/deepgram/agentSettings";
 import { getAppBaseUrl } from "@/lib/deepgram/appUrl";
-import { DEEPGRAM_BYO_THINK } from "@/lib/deepgram/constants";
+import {
+  DEEPGRAM_BYO_THINK,
+  ROLE_QUESTIONS_TIMEOUT_MS,
+} from "@/lib/deepgram/constants";
 import {
   formatByoThinkDisabledMessage,
   getByoThinkStatus,
@@ -12,6 +15,7 @@ import {
 } from "@/lib/deepgram/byoThink";
 import { mintInterviewLlmProxyToken } from "@/lib/deepgram/llmProxyAuth";
 import { loadInterviewSession } from "@/lib/interview/loadSession";
+import { fetchRoleInterviewQuestions } from "@/lib/interview/webQuestions";
 
 /**
  * Returns Deepgram agent settings for an authenticated interview session.
@@ -44,6 +48,22 @@ export async function POST(req: Request) {
     const baseUrl = byoStatus.proxyBaseUrl ?? getAppBaseUrl(req);
     let thinkMode: InterviewThinkMode = "managed";
 
+    const roleQuestions = await Promise.race([
+      fetchRoleInterviewQuestions(
+        session.data.jobProfile,
+        session.data.candidateProfile,
+      ),
+      new Promise<string[]>((resolve) => {
+        setTimeout(() => {
+          console.warn(
+            "[Deepgram] Role question bank timed out; starting without it",
+            { interviewId, timeoutMs: ROLE_QUESTIONS_TIMEOUT_MS },
+          );
+          resolve([]);
+        }, ROLE_QUESTIONS_TIMEOUT_MS);
+      }),
+    ]);
+
     const agent = buildInterviewAgentSettings(
       session.data.candidateProfile,
       session.data.jobProfile,
@@ -57,8 +77,9 @@ export async function POST(req: Request) {
               ),
               model: DEEPGRAM_BYO_THINK.model,
             },
+            roleQuestions,
           }
-        : undefined,
+        : { roleQuestions },
     );
 
     if (byoStatus.enabled) {
@@ -67,6 +88,22 @@ export async function POST(req: Request) {
       console.info(
         `[Deepgram] BYO disabled (${byoStatus.reason}): ${formatByoThinkDisabledMessage(byoStatus.reason)}`,
       );
+    }
+
+    const systemPrompt =
+      agent.think &&
+      typeof agent.think === "object" &&
+      "prompt" in agent.think &&
+      typeof agent.think.prompt === "string"
+        ? agent.think.prompt
+        : "";
+    if (systemPrompt) {
+      console.info("[Deepgram] Interview system prompt", {
+        interviewId,
+        thinkMode,
+        length: systemPrompt.length,
+      });
+      console.info(systemPrompt);
     }
 
     return NextResponse.json({

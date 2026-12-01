@@ -4,10 +4,12 @@ import {
   isPubliclyReachableBaseUrl,
   resolveByoProxyBaseUrl,
 } from "./appUrl";
+import { isInterviewLlmProxyConfigured } from "./llmProxyAuth";
 
 export type ByoThinkDisabledReason =
   | "missing_openai_key"
-  | "localhost_no_public_url";
+  | "localhost_no_public_url"
+  | "missing_proxy_secret";
 
 export type ByoThinkStatus = {
   enabled: boolean;
@@ -19,7 +21,9 @@ const BYO_DISABLED_MESSAGES: Record<ByoThinkDisabledReason, string> = {
   missing_openai_key:
     "Set OPENAI_API_KEY in .env (server-only, never NEXT_PUBLIC_*).",
   localhost_no_public_url:
-    "Deepgram cannot reach localhost. Open the app via your ngrok URL, set DEEPGRAM_LLM_PROXY_PUBLIC_BASE_URL in lib/deepgram/constants.ts to that ngrok URL, or test on your Vercel deploy.",
+    "Deepgram cannot reach localhost for BYO think. Set DEEPGRAM_LLM_PROXY_PUBLIC_BASE_URL in .env.local to your ngrok URL (tunneling to this dev server), or omit it to use Deepgram managed think locally.",
+  missing_proxy_secret:
+    "Set INTERVIEW_LLM_PROXY_SECRET in your environment (e.g. Vercel project env). Use a long random string; the same value must be available at runtime for signing and verifying LLM proxy tokens.",
 };
 
 export function formatByoThinkDisabledMessage(
@@ -36,6 +40,10 @@ export function getByoThinkStatus(req?: Request): ByoThinkStatus {
   const proxyBaseUrl = resolveByoProxyBaseUrl(req);
   if (!isPubliclyReachableBaseUrl(proxyBaseUrl)) {
     return { enabled: false, reason: "localhost_no_public_url" };
+  }
+
+  if (!isInterviewLlmProxyConfigured()) {
+    return { enabled: false, reason: "missing_proxy_secret" };
   }
 
   return { enabled: true, proxyBaseUrl };

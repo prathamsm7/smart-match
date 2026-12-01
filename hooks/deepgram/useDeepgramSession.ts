@@ -72,6 +72,7 @@ export function useDeepgramSession({
   const hasConnectedRef = useRef(false);
   const intentionalEndRef = useRef(false);
   const faultedRef = useRef(false);
+  const pausingRef = useRef(false);
   const settingsReadyRef = useRef(false);
   const isConnectingRef = useRef(false);
   const suppressSocketErrorsRef = useRef(false);
@@ -162,14 +163,18 @@ export function useDeepgramSession({
   const pauseSessionOnFault = useCallback(
     async (reason: string) => {
       if (
+        pausingRef.current ||
         faultedRef.current ||
         intentionalEndRef.current ||
         isFinalizingRef.current
       ) {
         return;
       }
+      pausingRef.current = true;
       faultedRef.current = true;
       errorTimestampsRef.current = [];
+      suppressSocketErrorsRef.current = true;
+      hasConnectedRef.current = false;
 
       console.warn("[Deepgram] Pausing session after errors", {
         reason,
@@ -184,7 +189,6 @@ export function useDeepgramSession({
       }
 
       clearTimer();
-      hasConnectedRef.current = false;
       settingsReadyRef.current = false;
       isConnectingRef.current = false;
 
@@ -206,6 +210,7 @@ export function useDeepgramSession({
       setSessionWarning(
         `Interview paused due to connection problems${requestPart}: ${reason}. Your progress was saved and the interview remains in progress — click Connect to continue.`,
       );
+      pausingRef.current = false;
     },
     [clearTimer, interviewId, stop],
   );
@@ -216,6 +221,7 @@ export function useDeepgramSession({
   const recordSessionError = useCallback(
     (raw: unknown, source: SessionErrorSource) => {
       if (
+        pausingRef.current ||
         faultedRef.current ||
         intentionalEndRef.current ||
         suppressSocketErrorsRef.current ||
@@ -332,6 +338,7 @@ export function useDeepgramSession({
       settingsReadyRef.current = false;
       if (
         intentionalEndRef.current ||
+        pausingRef.current ||
         faultedRef.current ||
         suppressSocketErrorsRef.current ||
         isConnectingRef.current ||
@@ -570,6 +577,7 @@ export function useDeepgramSession({
     requestIdRef.current = null;
     intentionalEndRef.current = false;
     faultedRef.current = false;
+    pausingRef.current = false;
     settingsReadyRef.current = false;
     wrapUpSignaledRef.current = false;
     isFinalizingRef.current = false;

@@ -4,7 +4,11 @@ import {
   DEEPGRAM_MANAGED_THINK_MODEL,
   END_INTERVIEW_FUNCTION_NAME,
 } from "./constants";
-import { buildInterviewGreeting, buildInterviewerPrompt } from "./prompt";
+import {
+  buildInterviewGreeting,
+  buildInterviewerPrompt,
+  type InterviewPromptOptions,
+} from "./prompt";
 import type {
   InterviewCandidateProfile,
   InterviewJobProfile,
@@ -25,7 +29,7 @@ const INTERVIEW_LISTEN_PROVIDER = {
 const END_INTERVIEW_FUNCTION = {
   name: END_INTERVIEW_FUNCTION_NAME,
   description:
-    "End or continue the interview after the candidate responds to the end confirmation question.",
+    "Call this only after the system time signal arrives, or when the candidate explicitly asks to stop and confirms yes. Never call this because you ran out of questions.",
   parameters: {
     type: "object",
     properties: {
@@ -67,7 +71,8 @@ function buildByoProxyThink(prompt: string, byo: ByoProxyThinkConfig) {
     provider: {
       type: "open_ai" as const,
       model: byo.model,
-      temperature: DEEPGRAM_BYO_THINK.temperature,
+      // gpt-5.x + function tools require reasoning_mode "none" on chat/completions.
+      reasoning_mode: "none" as const,
     },
     // Deepgram cloud calls our proxy; OPENAI_API_KEY stays server-side only.
     // Docs: https://developers.deepgram.com/docs/voice-agent-llm-models
@@ -86,9 +91,12 @@ function buildByoProxyThink(prompt: string, byo: ByoProxyThinkConfig) {
 export function buildInterviewAgentSettings(
   user: InterviewCandidateProfile,
   job: InterviewJobProfile,
-  options?: { byoProxy?: ByoProxyThinkConfig },
+  options?: { byoProxy?: ByoProxyThinkConfig; roleQuestions?: string[] },
 ): AgentSettingsObject {
-  const prompt = buildInterviewerPrompt(user, job);
+  const promptOptions: InterviewPromptOptions = {
+    roleQuestions: options?.roleQuestions,
+  };
+  const prompt = buildInterviewerPrompt(user, job, promptOptions);
   const think = options?.byoProxy
     ? buildByoProxyThink(prompt, options.byoProxy)
     : buildManagedThink(prompt);

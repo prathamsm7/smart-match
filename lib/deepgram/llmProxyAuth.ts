@@ -12,16 +12,26 @@ type ProxyTokenPayload = {
   exp: number;
 };
 
+function isVercelDeploy(): boolean {
+  return process.env.VERCEL === "1";
+}
+
+/** BYO proxy HMAC secret is available (env var or local dev fallback). */
+export function isInterviewLlmProxyConfigured(): boolean {
+  if (process.env.INTERVIEW_LLM_PROXY_SECRET?.trim()) return true;
+  return !isVercelDeploy();
+}
+
 function getProxySecret(): string {
   const secret = process.env.INTERVIEW_LLM_PROXY_SECRET?.trim();
   if (secret) return secret;
 
-  if (process.env.NODE_ENV === "development") {
+  if (!isVercelDeploy()) {
     return DEV_LLM_PROXY_SECRET;
   }
 
   throw new Error(
-    "INTERVIEW_LLM_PROXY_SECRET is required for BYO Deepgram LLM proxy in production.",
+    "INTERVIEW_LLM_PROXY_SECRET is required for BYO Deepgram LLM proxy on Vercel.",
   );
 }
 

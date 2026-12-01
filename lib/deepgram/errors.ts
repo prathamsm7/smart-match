@@ -26,5 +26,8 @@ export function isFatalSessionError(message: string): boolean {
 
 /** Disconnect reasons from our own stop() — never treat as faults. */
 export function isBenignDisconnect(message: string): boolean {
-  return /user requested disconnect/i.test(message);
+  return (
+    /user requested disconnect/i.test(message) ||
+    /socket closed:\s*1000\b/i.test(message)
+  );
 }

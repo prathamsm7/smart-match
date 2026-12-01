@@ -5,7 +5,7 @@ export const END_INTERVIEW_FUNCTION_NAME = "end_interview";
 export const WRAP_UP_AFTER_SEC = 17 * 60;
 
 /** Deepgram-managed LLM fallback (25k prompt cap; no context_length). */
-export const DEEPGRAM_MANAGED_THINK_MODEL = "gpt-5.4";
+export const DEEPGRAM_MANAGED_THINK_MODEL = "gpt-4.1";
 
 /**
  * BYO OpenAI via server-side LLM proxy.
@@ -13,7 +13,7 @@ export const DEEPGRAM_MANAGED_THINK_MODEL = "gpt-5.4";
  * @see lib/deepgram/byoThink.ts
  */
 export const DEEPGRAM_BYO_THINK = {
-  model: "gpt-4o-mini",
+  model: "gpt-5.4",
   temperature: 0.6,
   contextLength: "max" as const,
 } as const;
@@ -25,13 +25,19 @@ export const LLM_PROXY_TOKEN_TTL_SEC = 25 * 60;
 export const DEV_LLM_PROXY_SECRET =
   "dev-interview-llm-proxy-secret-change-me";
 
+/** Max wait for optional role-question bank before starting Deepgram session. */
+export const ROLE_QUESTIONS_TIMEOUT_MS = 12_000;
+
 /**
  * Public URL for the LLM proxy when developing on localhost.
- * Set to your ngrok URL (e.g. "https://abc123.ngrok-free.app").
- * Must tunnel to this same dev server — do not point at production.
- * Leave null when testing on Vercel or when browsing via ngrok directly.
+ * Set env DEEPGRAM_LLM_PROXY_PUBLIC_BASE_URL to your ngrok URL (must tunnel to this dev server).
+ * When unset, local dev uses Deepgram managed think (no tunnel required).
  */
-export const DEEPGRAM_LLM_PROXY_PUBLIC_BASE_URL: string | null = "https://left-carat-overvalue.ngrok-free.dev";
+export function getDeepgramLlmProxyPublicBaseUrl(): string | null {
+  const fromEnv = process.env.DEEPGRAM_LLM_PROXY_PUBLIC_BASE_URL?.trim();
+  if (!fromEnv) return null;
+  return fromEnv.replace(/\/$/, "");
+}
 
 export const DEEPGRAM_AUDIO = {
   inputSampleRate: 16_000,
