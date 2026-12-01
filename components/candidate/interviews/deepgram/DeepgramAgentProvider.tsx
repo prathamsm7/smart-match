@@ -18,7 +18,7 @@ type DeepgramAgentProviderProps = {
 
 /**
  * Owns AgentSession + mic + TTS for the interview page.
- * Agent settings (incl. BYO proxy token) are loaded from the server first.
+ * Agent settings load first; the Deepgram token is fetched when the session starts.
  * @see https://developers.deepgram.com/docs/browser-agent-react
  */
 export function DeepgramAgentProvider({

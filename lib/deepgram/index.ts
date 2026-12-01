@@ -2,7 +2,6 @@ export type {
   InterviewCandidateProfile,
   InterviewJobProfile,
   DeepgramAgentState,
-  SessionErrorSource,
   ConversationUtterance,
 } from "./types";
 
@@ -11,16 +10,9 @@ export {
   WRAP_UP_AFTER_SEC,
   DEEPGRAM_AUDIO,
   DEEPGRAM_MANAGED_THINK_MODEL,
-  DEEPGRAM_BYO_THINK,
-  SESSION_ERROR_WINDOW_MS,
-  SESSION_ERROR_LOG_DEBOUNCE_MS,
 } from "./constants";
 
-export {
-  describeDeepgramError,
-  isFatalSessionError,
-  isBenignDisconnect,
-} from "./errors";
+export { describeDeepgramError } from "./errors";
 
 export {
   mapAgentStateToConnectionStatus,
@@ -38,15 +30,10 @@ export {
   type InterviewPromptOptions,
 } from "./prompt";
 
-export {
-  buildInterviewAgentSettings,
-  type ByoProxyThinkConfig,
-  type InterviewThinkMode,
-} from "./agentSettings";
+export { buildInterviewAgentSettings } from "./agentSettings";
 
 export {
   fetchDeepgramAccessToken,
   fetchDeepgramSessionAgent,
   buildDeepgramSessionConfig,
-  type DeepgramSessionAgentResponse,
 } from "./sessionConfig";

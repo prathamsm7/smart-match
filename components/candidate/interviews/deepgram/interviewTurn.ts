@@ -4,6 +4,7 @@ export type InterviewTurnPhase =
   | "ending"
   | "waiting"
   | "agent_speaking"
+  | "agent_thinking"
   | "user_speaking"
   | "listening"
   | "ready";
@@ -14,6 +15,7 @@ const TURN_LABELS: Record<InterviewTurnPhase, string> = {
   ending: "Ending interview…",
   waiting: "Waiting to connect",
   agent_speaking: "AI is speaking",
+  agent_thinking: "Preparing a response…",
   user_speaking: "You are speaking",
   listening: "Listening…",
   ready: "Ready",
@@ -23,6 +25,7 @@ type ResolveTurnInput = {
   isEnding: boolean;
   status: ConnectionStatus;
   isAIPlaying: boolean;
+  isThinking?: boolean;
   isUserSpeaking: boolean;
   isListening: boolean;
   isMicOn: boolean;
@@ -37,6 +40,7 @@ export function resolveInterviewTurn({
   isEnding,
   status,
   isAIPlaying,
+  isThinking = false,
   isUserSpeaking,
   isListening,
   isMicOn,
@@ -55,13 +59,21 @@ export function resolveInterviewTurn({
     return phaseResult("waiting");
   }
 
-  // Agent outbound audio always wins over mic-level noise.
+  // Playback-aware speaking wins over mic noise. Thinking is the gap
+  // after the candidate stops and before agent audio starts.
   if (isAIPlaying) {
     return phaseResult("agent_speaking");
   }
 
-  const userHasFloor =
-    isMicOn && (isUserSpeaking || micLevel > MIC_ACTIVE_LEVEL);
+  if (isUserSpeaking) {
+    return phaseResult("user_speaking");
+  }
+
+  if (isThinking) {
+    return phaseResult("agent_thinking");
+  }
+
+  const userHasFloor = isMicOn && micLevel > MIC_ACTIVE_LEVEL;
 
   if (userHasFloor) {
     return phaseResult("user_speaking");

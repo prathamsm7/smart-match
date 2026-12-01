@@ -1,8 +1,5 @@
 import type { AgentSessionConfig, AgentSettingsObject } from "@deepgram/react";
 import { DEEPGRAM_AUDIO } from "./constants";
-import type { InterviewThinkMode } from "./agentSettings";
-import type { ByoThinkDisabledReason } from "./byoThink";
-import { formatByoThinkDisabledMessage } from "./byoThink";
 
 /** Mint a short-lived JWT from our API (never expose DEEPGRAM_API_KEY). */
 export async function fetchDeepgramAccessToken(
@@ -24,16 +21,10 @@ export async function fetchDeepgramAccessToken(
   return res.text();
 }
 
-export type DeepgramSessionAgentResponse = {
-  agent: AgentSettingsObject;
-  thinkMode: InterviewThinkMode;
-  thinkModeReason?: ByoThinkDisabledReason;
-};
-
-/** Load agent settings from the server (BYO proxy token, no OpenAI key). */
+/** Load agent settings from the server. */
 export async function fetchDeepgramSessionAgent(
   interviewId: string,
-): Promise<DeepgramSessionAgentResponse> {
+): Promise<AgentSettingsObject> {
   const res = await fetch("/api/interview/deepgram/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -48,33 +39,19 @@ export async function fetchDeepgramSessionAgent(
     );
   }
 
-  return res.json() as Promise<DeepgramSessionAgentResponse>;
+  const data = (await res.json()) as { agent: AgentSettingsObject };
+  return data.agent;
 }
 
 /**
- * Browser AgentSession config.
- * Auto-reconnect is off: SDK reconnect can send mic audio before Settings.
+ * Browser AgentSession config. The token is fetched when the session starts.
+ * Reconnect stays on: the SDK buffers mic audio until SettingsApplied and
+ * restores this inline agent, including prompt updates, on a new socket.
  */
 export async function buildDeepgramSessionConfig(
   interviewId: string,
 ): Promise<AgentSessionConfig> {
-  const { agent, thinkMode, thinkModeReason } =
-    await fetchDeepgramSessionAgent(interviewId);
-
-  if (thinkMode === "byo_proxy") {
-    console.info(
-      "[Deepgram] think mode: byo_proxy (OpenAI via secure server proxy, context_length: max)",
-    );
-  } else {
-    console.info(
-      "[Deepgram] think mode: managed (Deepgram OpenAI, 25k prompt cap)",
-    );
-    if (thinkModeReason) {
-      console.info(
-        `[Deepgram] BYO unavailable: ${formatByoThinkDisabledMessage(thinkModeReason)}`,
-      );
-    }
-  }
+  const agent = await fetchDeepgramSessionAgent(interviewId);
 
   return {
     auth: {
@@ -91,6 +68,5 @@ export async function buildDeepgramSessionConfig(
         sampleRate: DEEPGRAM_AUDIO.outputSampleRate,
       },
     },
-    reconnect: { enabled: false },
   };
 }

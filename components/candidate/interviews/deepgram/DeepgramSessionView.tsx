@@ -32,6 +32,7 @@ export function DeepgramSessionView({
     isAIPlaying,
     isUserSpeaking,
     isListening,
+    isThinking,
     isMicOn,
     isSpeakerOn,
     isLoadingData,
@@ -58,6 +59,7 @@ export function DeepgramSessionView({
     isAIPlaying,
     isUserSpeaking,
     isListening,
+    isThinking,
     isMicOn,
     micLevel,
   });

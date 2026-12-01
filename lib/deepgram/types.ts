@@ -22,8 +22,6 @@ export type DeepgramAgentState =
   | "reconnecting"
   | "disconnected";
 
-export type SessionErrorSource = "agent" | "sdk" | "disconnect";
-
 export type ConversationUtterance = {
   role: "user" | "assistant";
   content: string;
