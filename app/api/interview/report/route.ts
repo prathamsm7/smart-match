@@ -253,7 +253,7 @@ export async function POST(req: Request) {
                 - Reasoning must align with final answers.
 
                 ────────────────────────────────
-                COMMUNICATION EVALUATION
+                COMMUNICATION EVALUATION - Low Priority(because we are using the chat transcript to generate the report which may have some errors in it)
                 ────────────────────────────────
 
                 - Clarity: precision of explanation (not fluency)
@@ -349,7 +349,7 @@ export async function POST(req: Request) {
                 `;
 
       const response = await openaiClient.chat.completions.create({
-        model: 'gpt-4o-mini',
+        model: 'gpt-5.6-luna',
         messages: [
           {
             role: "system",
@@ -360,7 +360,7 @@ export async function POST(req: Request) {
             content: prompt.trim()
           }
         ],
-        temperature: 0.2,
+        // temperature: 0.1,
         response_format: { type: "json_object" }
       });
 

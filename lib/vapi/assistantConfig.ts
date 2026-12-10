@@ -59,7 +59,7 @@ export function buildVapiInterviewAssistant(
   return {
     name: "Despina Interview",
     silenceTimeoutSeconds: 3600,
-    maxDurationSeconds: 20 * 60,
+    maxDurationSeconds: 30 * 60,
     endCallPhrases: [],
     endCallMessage: "",
     artifactPlan: {

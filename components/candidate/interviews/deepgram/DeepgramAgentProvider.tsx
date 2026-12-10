@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { AgentProvider } from "@deepgram/react";
+import { InterviewMicProvider } from "./interviewMicrophone";
 import {
   DEEPGRAM_AUDIO,
   buildDeepgramSessionConfig,
@@ -76,17 +77,11 @@ export function DeepgramAgentProvider({
   return (
     <AgentProvider
       config={config}
-      microphone
-      microphoneOptions={{
-        sampleRate: DEEPGRAM_AUDIO.inputSampleRate,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      }}
+      microphone={false}
       tts
       playerSampleRate={DEEPGRAM_AUDIO.outputSampleRate}
     >
-      {children}
+      <InterviewMicProvider>{children}</InterviewMicProvider>
     </AgentProvider>
   );
 }

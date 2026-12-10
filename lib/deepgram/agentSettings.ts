@@ -13,17 +13,31 @@ import type {
 } from "./types";
 
 /**
- * Flux speech-to-text. Threshold and timeout are the documented defaults
- * so a pause produces a transcript instead of waiting out a long silence.
+ * Flux speech-to-text, tuned so a thinking pause is not the end of the turn.
+ * The agent speaks only after a confident end, or after ~7s of silence.
  * Docs: https://developers.deepgram.com/docs/flux/configuration
  */
 const INTERVIEW_LISTEN_PROVIDER = {
   type: "deepgram" as const,
   model: "flux-general-en",
   version: "v2" as const,
-  eot_threshold: 0.7,
-  eot_timeout_ms: 5000,
+  eot_threshold: 0.9,
+  eot_timeout_ms: 7000,
 };
+
+/** Domain words Flux was mishearing in generative-AI interviews. */
+const DOMAIN_KEYTERMS = [
+  "RAG",
+  "chunking",
+  "embedding",
+  "vector",
+  "cosine similarity",
+  "Qdrant",
+  "FastAPI",
+  "LangGraph",
+  "LangSmith",
+  "reranking",
+];
 
 const END_INTERVIEW_FUNCTION = {
   name: END_INTERVIEW_FUNCTION_NAME,
@@ -60,6 +74,7 @@ function interviewKeyterms(
     terms.push(term);
   };
 
+  for (const term of DOMAIN_KEYTERMS) push(term);
   push(job.title);
   push(job.employerName);
   if (Array.isArray(user.skills)) {
@@ -101,9 +116,30 @@ export function buildInterviewAgentSettings(
       provider: {
         type: "deepgram",
         version: "v2",
-        model: "flux-kit-en",
+        model: "flux-priya-en",
+        // 0 is the tuned delivery. Higher values add the extra vocal fillers.
+        expressivity: 0,
       },
     },
     greeting: buildInterviewGreeting(user, job),
-  };
+    // Installed SDK types predate Think Live. The server still accepts this field.
+    think_live: {
+      provider: {
+        type: "deepgram",
+        version: "v1",
+        agent_backchannel_sensitivity: 0,
+        presence_check_max_count: 1,
+        presence_check_interval_ms: 15000,
+        frustration_max_count: 0,
+        restricted_terms: [
+          "human",
+          "transfer",
+          "mm-hmm",
+          "go ahead",
+          "take your time",
+          "are you still there",
+        ],
+      },
+    },
+  } as AgentSettingsObject;
 }

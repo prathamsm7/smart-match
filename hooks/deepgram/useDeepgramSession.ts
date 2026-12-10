@@ -7,11 +7,11 @@ import {
   useAgentConversation,
   useAgentPlayer,
   useAgentMode,
-  useAgentMicrophone,
   useAgentSession,
   useAgentClientTool,
 } from "@deepgram/react";
 import { interviewsService } from "@/lib/services";
+import { useInterviewMic } from "@/components/candidate/interviews/deepgram/interviewMicrophone";
 import type { ChatMessage } from "@/components/candidate/interviews/types";
 import {
   END_INTERVIEW_FUNCTION_NAME,
@@ -75,8 +75,8 @@ export function useDeepgramSession({
   const { state, start, stop } = useAgentState();
   const { sendUserMessage } = useAgentConversation();
   const { outputMuted, setOutputMuted } = useAgentPlayer();
-  const { micMuted, setMicMuted, getInputVolume, micActive } =
-    useAgentMicrophone();
+  const { micMuted, setMicMuted, getInputVolume, micActive, error: micError } =
+    useInterviewMic();
   const { isSpeaking, isListening, isThinking, mode } = useAgentMode();
   const session = useAgentSession();
 
@@ -312,7 +312,7 @@ export function useDeepgramSession({
   chatSnapshotRef.current = liveChat;
 
   const status = mapAgentStateToConnectionStatus(state);
-  const warning = sessionWarning || bootstrapWarning;
+  const warning = sessionWarning || bootstrapWarning || micError;
 
   useEffect(() => {
     if (state !== "connected") {
@@ -327,7 +327,7 @@ export function useDeepgramSession({
     let silentTicks = 0;
     micLevelIntervalRef.current = setInterval(() => {
       const level = getInputVolume();
-      setMicLevel(level);
+      setMicLevel((prev) => (Math.abs(prev - level) < 0.02 ? prev : level));
       if (!micMuted && level < 0.01) {
         silentTicks += 1;
         if (silentTicks === 8) {

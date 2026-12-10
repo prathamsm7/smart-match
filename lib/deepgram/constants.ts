@@ -2,7 +2,7 @@
 export const END_INTERVIEW_FUNCTION_NAME = "end_interview";
 
 /** Technical interviewing window before timed wrap-up (seconds). */
-export const WRAP_UP_AFTER_SEC = 17 * 60;
+export const WRAP_UP_AFTER_SEC = 37 * 60;
 
 /**
  * Deepgram-managed OpenAI model from the Voice Agent think list.
