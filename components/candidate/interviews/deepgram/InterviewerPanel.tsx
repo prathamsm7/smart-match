@@ -16,6 +16,8 @@ type InterviewerPanelProps = {
   onToggleMic: () => void;
   onToggleSpeaker: () => void;
   onConnectOrEnd: () => void;
+  thinkingStatus?: string | null;
+  connectDisabled?: boolean;
 };
 
 export function InterviewerPanel({
@@ -31,6 +33,8 @@ export function InterviewerPanel({
   onToggleMic,
   onToggleSpeaker,
   onConnectOrEnd,
+  thinkingStatus,
+  connectDisabled = false,
 }: InterviewerPanelProps) {
   const controlsDisabled = isLoading || isEnding;
   return (
@@ -95,7 +99,7 @@ export function InterviewerPanel({
                         : "bg-slate-600"
                 }`}
               />
-              {turnLabel}
+              {thinkingStatus || turnLabel}
             </span>
           </div>
         </div>
@@ -133,14 +137,18 @@ export function InterviewerPanel({
             </div>
             <div>
               <p className="text-sm font-semibold">
-                {isAIPlaying
+                {thinkingStatus
+                  ? "Agent is thinking"
+                  : isAIPlaying
                   ? "Agent turn"
                   : hearingUser
                     ? "Your turn"
                     : "Waiting for speech"}
               </p>
               <p className="text-xs text-gray-400">
-                {isAIPlaying
+                {thinkingStatus
+                  ? thinkingStatus
+                  : isAIPlaying
                   ? "Agent will finish, then listen"
                   : hearingUser
                     ? "Speak freely — agent waits for a pause"
@@ -170,7 +178,11 @@ export function InterviewerPanel({
 
           <button
             onClick={onConnectOrEnd}
-            disabled={status === "connecting" || controlsDisabled}
+            disabled={
+              status === "connecting" ||
+              controlsDisabled ||
+              connectDisabled
+            }
             className={`w-16 h-16 rounded-full flex items-center justify-center transition-all ${
               status === "connected"
                 ? "bg-gradient-to-br from-red-600 to-orange-600 hover:shadow-lg hover:shadow-red-500/50"

@@ -111,9 +111,15 @@ export const interviewsService = {
     interviewId: string,
     messages: any[],
     type: string,
+    resume?: {
+      activeElapsedSeconds: number;
+      snapshotRevision: number;
+      connectionState?: "connected" | "disconnected";
+    },
   ) {
     const response = await fetch("/api/interview/conversation", {
       method: "POST",
+      keepalive: type === "snapshot",
       headers: {
         "Content-Type": "application/json",
       },
@@ -121,6 +127,7 @@ export const interviewsService = {
         interviewId,
         chat: messages,
         stage: type,
+        ...(resume ?? {}),
       }),
     });
 

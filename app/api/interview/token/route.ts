@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getInterviewResumeEligibility } from "@/lib/interview/resume";
 
 /**
  * Mint a short-lived Deepgram JWT for browser Voice Agent sessions.
@@ -30,11 +31,40 @@ export async function POST(req: Request) {
     if (interviewId) {
       const interview = await prisma.interview.findUnique({
         where: { id: interviewId },
-        select: { userId: true },
+        select: {
+          userId: true,
+          status: true,
+          transcript: true,
+          activeElapsedSeconds: true,
+          snapshotRevision: true,
+          lastSnapshotAt: true,
+          disconnectedAt: true,
+          startedAt: true,
+        },
       });
 
       if (!interview || interview.userId !== dbUser.id) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+      }
+      if (
+        interview.status !== "PENDING" &&
+        interview.status !== "IN_PROGRESS"
+      ) {
+        return NextResponse.json(
+          {
+            error: `Interview cannot connect. Current status: ${interview.status}`,
+          },
+          { status: 409 },
+        );
+      }
+      if (interview.status === "IN_PROGRESS") {
+        const eligibility = getInterviewResumeEligibility(interview);
+        if (!eligibility.allowed) {
+          return NextResponse.json(
+            { error: eligibility.reason },
+            { status: eligibility.status },
+          );
+        }
       }
     }
 

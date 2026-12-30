@@ -14,6 +14,10 @@ import { interviewsService } from "@/lib/services";
 import { useInterviewMic } from "@/components/candidate/interviews/deepgram/interviewMicrophone";
 import type { ChatMessage } from "@/components/candidate/interviews/types";
 import {
+  INTERVIEW_RESUME_WINDOW_MS,
+  type InterviewResumeState,
+} from "@/lib/interview/resume";
+import {
   END_INTERVIEW_FUNCTION_NAME,
   WRAP_UP_AFTER_SEC,
   describeDeepgramError,
@@ -32,6 +36,7 @@ export type DeepgramSessionArgs = {
   bootstrapWarning: string | null;
   setBootstrapWarning: (warning: string | null) => void;
   micAllowed: boolean | null;
+  resumeState: InterviewResumeState | null;
 };
 
 function delay(ms: number) {
@@ -47,17 +52,33 @@ export function useDeepgramSession({
   bootstrapWarning,
   setBootstrapWarning,
   micAllowed,
+  resumeState,
 }: DeepgramSessionArgs) {
   const router = useRouter();
   const [textInput, setTextInput] = useState("");
-  const [startTime, setStartTime] = useState<number | null>(null);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [startTime, setStartTime] = useState<number | null>(() =>
+    resumeState
+      ? Date.now() - resumeState.activeElapsedSeconds * 1000
+      : null,
+  );
+  const [elapsedSeconds, setElapsedSeconds] = useState(
+    () => resumeState?.activeElapsedSeconds ?? 0,
+  );
   const [sessionWarning, setSessionWarning] = useState<string | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
   const [micLevel, setMicLevel] = useState(0);
   const [isUserSpeaking, setIsUserSpeaking] = useState(false);
-  const [liveChat, setLiveChat] = useState<ChatMessage[]>([]);
+  const [liveChat, setLiveChat] = useState<ChatMessage[]>(
+    () => resumeState?.messages.map((message) => ({ ...message })) ?? [],
+  );
   const [isEnding, setIsEnding] = useState(false);
+  const [thinkingStatus, setThinkingStatus] = useState<string | null>(null);
+  const [resumeDeadline, setResumeDeadline] = useState<number | null>(() =>
+    resumeState?.resumeDeadline
+      ? new Date(resumeState.resumeDeadline).getTime()
+      : null,
+  );
+  const [resumeExpired, setResumeExpired] = useState(false);
 
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const micLevelIntervalRef = useRef<ReturnType<typeof setInterval> | null>(
@@ -71,6 +92,23 @@ export function useDeepgramSession({
   const requestIdRef = useRef<string | null>(null);
   const stopAgentRef = useRef<() => void>(() => {});
   const wrapUpSignaledRef = useRef(false);
+  const elapsedSecondsRef = useRef(elapsedSeconds);
+  const snapshotRevisionRef = useRef(resumeState?.snapshotRevision ?? 0);
+  const snapshotInFlightRef = useRef<Promise<void> | null>(null);
+  const snapshotRequestedRef = useRef(false);
+  const snapshotConnectionStateRef = useRef<
+    "connected" | "disconnected" | undefined
+  >(undefined);
+  const persistSnapshotRef = useRef<
+    (connectionState?: "connected" | "disconnected") => Promise<void>
+  >(async () => {});
+  const thinkingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const resumeDeadlineRef = useRef(resumeDeadline);
+
+  elapsedSecondsRef.current = elapsedSeconds;
+  resumeDeadlineRef.current = resumeDeadline;
 
   const { state, start, stop } = useAgentState();
   const { sendUserMessage } = useAgentConversation();
@@ -87,6 +125,14 @@ export function useDeepgramSession({
     }
   }, []);
 
+  const clearThinkingStatus = useCallback(() => {
+    if (thinkingTimeoutRef.current) {
+      clearTimeout(thinkingTimeoutRef.current);
+      thinkingTimeoutRef.current = null;
+    }
+    setThinkingStatus(null);
+  }, []);
+
   const updateLiveChat = useCallback(
     (updater: (prev: ChatMessage[]) => ChatMessage[]) => {
       setLiveChat((prev) => {
@@ -97,6 +143,65 @@ export function useDeepgramSession({
     },
     [],
   );
+
+  const persistSnapshot = useCallback(
+    async (connectionState?: "connected" | "disconnected") => {
+      snapshotRequestedRef.current = true;
+      if (connectionState) {
+        snapshotConnectionStateRef.current = connectionState;
+      }
+      if (snapshotInFlightRef.current) return snapshotInFlightRef.current;
+
+      const work = (async () => {
+        while (snapshotRequestedRef.current) {
+          snapshotRequestedRef.current = false;
+          const pendingConnectionState = snapshotConnectionStateRef.current;
+          snapshotConnectionStateRef.current = undefined;
+
+          try {
+            const result = await interviewsService.persistConversation(
+              interviewId,
+              markChatSettled(chatSnapshotRef.current),
+              "snapshot",
+              {
+                activeElapsedSeconds: elapsedSecondsRef.current,
+                snapshotRevision: snapshotRevisionRef.current,
+                connectionState: pendingConnectionState,
+              },
+            );
+            snapshotRevisionRef.current = result.snapshotRevision;
+            if (pendingConnectionState === "connected") {
+              setResumeDeadline(null);
+              setResumeExpired(false);
+            }
+          } catch (error) {
+            console.error("Failed to save interview checkpoint:", error);
+            if (pendingConnectionState === "disconnected") {
+              setSessionWarning(
+                "Connection lost. Your transcript could not be saved yet; retry Connect before leaving this page.",
+              );
+            } else {
+              setSessionWarning(
+                "Your latest conversation changes could not be saved. Please keep the interview open and try again.",
+              );
+            }
+          }
+        }
+      })();
+
+      snapshotInFlightRef.current = work;
+      try {
+        await work;
+      } finally {
+        if (snapshotInFlightRef.current === work) {
+          snapshotInFlightRef.current = null;
+        }
+      }
+    },
+    [interviewId],
+  );
+
+  persistSnapshotRef.current = persistSnapshot;
 
   const finalizeInterview = useCallback(
     async (messages: ChatMessage[]) => {
@@ -109,11 +214,17 @@ export function useDeepgramSession({
       setLiveChat(settled);
 
       try {
-        await interviewsService.persistConversation(
+        await persistSnapshot();
+        const finalCheckpoint = await interviewsService.persistConversation(
           interviewId,
           settled,
           "final",
+          {
+            activeElapsedSeconds: elapsedSecondsRef.current,
+            snapshotRevision: snapshotRevisionRef.current,
+          },
         );
+        snapshotRevisionRef.current = finalCheckpoint.snapshotRevision;
         await interviewsService.updateInterviewStatus(interviewId, "COMPLETED");
         router.push(`/interview/report?interviewId=${interviewId}`);
       } catch (error) {
@@ -124,7 +235,7 @@ export function useDeepgramSession({
         setSessionWarning("Failed to save interview. Please try again.");
       }
     },
-    [interviewId, router],
+    [interviewId, persistSnapshot, router],
   );
 
   const finalizeRef = useRef(finalizeInterview);
@@ -164,6 +275,23 @@ export function useDeepgramSession({
         requestIdRef.current = id;
         setRequestId(id);
       }
+      if (
+        resumeDeadlineRef.current !== null &&
+        Date.now() >= resumeDeadlineRef.current
+      ) {
+        setResumeExpired(true);
+        setSessionWarning(
+          "The 15-minute resume window has expired. This interview cannot be resumed.",
+        );
+        try {
+          stop();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      clearThinkingStatus();
+      void persistSnapshotRef.current("connected");
     };
 
     const onSettingsApplied = () => {
@@ -178,7 +306,9 @@ export function useDeepgramSession({
       if (closedRef.current || intentionalEndRef.current) return;
       const message = describeDeepgramError(msg);
       console.warn("[Deepgram] agent error:", message);
+      clearThinkingStatus();
       setSessionWarning(message);
+      void persistSnapshotRef.current();
     };
 
     const onWarning = (msg: unknown) => {
@@ -194,7 +324,15 @@ export function useDeepgramSession({
       ) {
         return;
       }
-      setSessionWarning("Connection lost. Click Connect to try again.");
+      clearThinkingStatus();
+      const deadline = Date.now() + INTERVIEW_RESUME_WINDOW_MS;
+      setResumeDeadline(deadline);
+      resumeDeadlineRef.current = deadline;
+      setResumeExpired(false);
+      setSessionWarning(
+        "Connection lost. Your place was saved; click Connect within 15 minutes to resume.",
+      );
+      void persistSnapshotRef.current("disconnected");
     };
 
     const onConversationText = (msg: {
@@ -232,16 +370,30 @@ export function useDeepgramSession({
         micMuted,
         inputVolume: getInputVolume(),
       });
+      clearThinkingStatus();
       setIsUserSpeaking(true);
       updateLiveChat((prev) => markChatSettled(prev));
     };
 
     const onAgentThinking = () => {
       console.info("[Deepgram] turn: agent-thinking");
+      setThinkingStatus(
+        chatSnapshotRef.current.at(-1)?.role === "user"
+          ? "Reviewing your answer…"
+          : "Preparing the next follow-up…",
+      );
+      if (thinkingTimeoutRef.current) {
+        clearTimeout(thinkingTimeoutRef.current);
+      }
+      thinkingTimeoutRef.current = setTimeout(() => {
+        setThinkingStatus(null);
+        thinkingTimeoutRef.current = null;
+      }, 12_000);
     };
 
     const onAgentStartedSpeaking = () => {
       console.info("[Deepgram] turn: agent-started-speaking");
+      clearThinkingStatus();
       setIsUserSpeaking(false);
       updateLiveChat((prev) => ensureStreamingAssistantBubble(prev));
     };
@@ -249,6 +401,7 @@ export function useDeepgramSession({
     const onAgentAudioDone = () => {
       console.info("[Deepgram] turn: agent-audio-done");
       updateLiveChat((prev) => markChatSettled(prev));
+      window.setTimeout(() => void persistSnapshotRef.current(), 0);
     };
 
     session.on("welcome", onWelcome);
@@ -276,7 +429,15 @@ export function useDeepgramSession({
       session.off("agent-audio-done", onAgentAudioDone);
       session.off("conversation-text", onConversationText);
     };
-  }, [session, updateLiveChat, micActive, micMuted, getInputVolume]);
+  }, [
+    session,
+    updateLiveChat,
+    micActive,
+    micMuted,
+    getInputVolume,
+    clearThinkingStatus,
+    stop,
+  ]);
 
   useAgentClientTool(END_INTERVIEW_FUNCTION_NAME, async (fn) => {
     const confirmed = parseEndInterviewConfirmation(fn);
@@ -357,23 +518,59 @@ export function useDeepgramSession({
       return;
     }
 
-    const origin = startTime ?? Date.now();
+    const connectedAt = Date.now();
+    const startingElapsed = elapsedSecondsRef.current;
     if (startTime == null) {
-      setStartTime(origin);
-      setElapsedSeconds(0);
+      setStartTime(Date.now() - startingElapsed * 1000);
     }
 
     timerIntervalRef.current = setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - origin) / 1000));
+      const next = Math.min(
+        WRAP_UP_AFTER_SEC,
+        startingElapsed + Math.floor((Date.now() - connectedAt) / 1000),
+      );
+      elapsedSecondsRef.current = next;
+      setElapsedSeconds(next);
     }, 1000);
 
     return () => clearTimer();
   }, [state, startTime, clearTimer]);
 
   useEffect(() => {
+    if (state !== "connected") return;
+    const checkpoint = setInterval(
+      () => void persistSnapshotRef.current(),
+      5_000,
+    );
+    return () => clearInterval(checkpoint);
+  }, [state]);
+
+  useEffect(() => {
+    if (resumeDeadline == null) {
+      setResumeExpired(false);
+      return;
+    }
+
+    const updateExpiry = () => {
+      const expired = Date.now() >= resumeDeadline;
+      setResumeExpired(expired);
+      if (expired) {
+        setSessionWarning(
+          "The 15-minute resume window has expired. This interview cannot be resumed.",
+        );
+      }
+    };
+    updateExpiry();
+    const timer = setInterval(updateExpiry, 1000);
+    return () => clearInterval(timer);
+  }, [resumeDeadline]);
+
+  useEffect(() => {
     return () => {
+      void persistSnapshotRef.current("disconnected");
       closedRef.current = true;
       clearTimer();
+      clearThinkingStatus();
       try {
         stop();
       } catch {
@@ -424,6 +621,20 @@ export function useDeepgramSession({
       state === "connecting" ||
       state === "reconnecting"
     ) {
+      return;
+    }
+    if (
+      resumeDeadlineRef.current !== null &&
+      Date.now() >= resumeDeadlineRef.current
+    ) {
+      setResumeExpired(true);
+      setSessionWarning(
+        "The 15-minute resume window has expired. This interview cannot be resumed.",
+      );
+      return;
+    }
+    if (elapsedSecondsRef.current >= WRAP_UP_AFTER_SEC) {
+      setSessionWarning("The interview time limit has been reached.");
       return;
     }
 
@@ -483,6 +694,8 @@ export function useDeepgramSession({
     warning,
     startTime,
     elapsedSeconds,
+    remainingSeconds: Math.max(0, WRAP_UP_AFTER_SEC - elapsedSeconds),
+    resumeExpired,
     micAllowed,
     textInput,
     setTextInput,
@@ -494,6 +707,7 @@ export function useDeepgramSession({
     isLoadingData: false,
     isEnding,
     requestId,
+    thinkingStatus,
     connectSession,
     endCall,
     toggleMic,

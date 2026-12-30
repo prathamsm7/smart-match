@@ -3,6 +3,7 @@ import { DeepgramLiveInterviewUI } from "@/components/candidate/interviews/deepg
 import { LiveInterviewUI } from "@/components/candidate/interviews/LiveInterviewUI";
 import { getInterviewVoiceProvider } from "@/lib/interview/provider";
 import { loadInterviewSession } from "@/lib/interview/loadSession";
+import { buildInterviewResumeState } from "@/lib/interview/resume";
 
 function InterviewBlocked({ message }: { message: string }) {
   return (
@@ -52,6 +53,7 @@ export default async function InterviewPage({
           interviewId={interviewId}
           candidateProfile={candidateProfile}
           jobProfile={jobProfile}
+          resumeState={buildInterviewResumeState(result.data.interview)}
         />
       ) : (
         <LiveInterviewUI

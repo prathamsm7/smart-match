@@ -1,8 +1,9 @@
 import type { AgentSettingsObject } from "@deepgram/react";
 import {
   DEEPGRAM_MANAGED_THINK_MODEL,
+  WRAP_UP_AFTER_SEC,
   END_INTERVIEW_FUNCTION_NAME,
-  DEEPGRAM_MANAGED_THINK_MODEL_PROVIDER
+  DEEPGRAM_MANAGED_THINK_MODEL_PROVIDER,
 } from "./constants";
 import {
   buildInterviewGreeting,
@@ -12,6 +13,7 @@ import type {
   InterviewCandidateProfile,
   InterviewJobProfile,
 } from "./types";
+import type { InterviewResumeState } from "@/lib/interview/resume";
 
 /**
  * Flux speech-to-text, tuned so a thinking pause is not the end of the turn.
@@ -89,10 +91,28 @@ export function buildInterviewAgentSettings(
   user: InterviewCandidateProfile,
   job: InterviewJobProfile,
   roleQuestions?: string[],
+  resumeState?: InterviewResumeState | null,
 ): AgentSettingsObject {
-  const prompt = buildInterviewerPrompt(user, job, { roleQuestions });
+  const prompt = buildInterviewerPrompt(user, job, {
+    roleQuestions,
+    resumeContext: resumeState
+      ? {
+          remainingSeconds:
+            WRAP_UP_AFTER_SEC - resumeState.activeElapsedSeconds,
+        }
+      : undefined,
+  });
 
   const keyterms = interviewKeyterms(user, job);
+  const history = resumeState?.messages.map((message) => ({
+    type: "History" as const,
+    role: message.role,
+    content: message.text,
+  }));
+  const lastUnansweredQuestion =
+    history?.at(-1)?.role === "assistant"
+      ? history.at(-1)?.content
+      : undefined;
 
   return {
     listen: {
@@ -119,7 +139,12 @@ export function buildInterviewAgentSettings(
         expressivity: 0,
       },
     },
-    greeting: buildInterviewGreeting(user, job),
+    greeting: resumeState
+      ? lastUnansweredQuestion
+        ? `Thanks for your patience. Let's continue. ${lastUnansweredQuestion}`
+        : "Thanks for your patience. Building on your last answer, what implementation trade-offs or risks would you address next?"
+      : buildInterviewGreeting(user, job),
+    ...(history?.length ? { context: { messages: history } } : {}),
     // Installed SDK types predate Think Live. The server still accepts this field.
     think_live: {
       provider: {

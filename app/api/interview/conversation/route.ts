@@ -1,87 +1,177 @@
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
-import redisClient from "@/lib/redisClient";
+import { authenticateRequest } from "@/lib/auth";
+import { WRAP_UP_AFTER_SEC } from "@/lib/deepgram/constants";
 import { prisma } from "@/lib/prisma";
+import redisClient from "@/lib/redisClient";
+import {
+  getInterviewResumeEligibility,
+  normalizeInterviewTranscript,
+} from "@/lib/interview/resume";
 
-const TTL_SECONDS = 6 * 60 * 60; // 6 hours
+const TTL_SECONDS = 6 * 60 * 60;
+
+type ConversationStage = "snapshot" | "final";
+type ConnectionState = "connected" | "disconnected";
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    // Support both old (chat/stage) and new (messages/type) parameter names
-    const interviewId = body.interviewId;
-    const chat = body.chat || body.messages;
-    const stage = body.stage || body.type;
+    const { user: dbUser, error: authError } = await authenticateRequest();
+    if (authError || !dbUser) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized" },
+        { status: 401 },
+      );
+    }
 
-    if (!interviewId || !Array.isArray(chat)) {
-      console.error("Invalid request body:", { interviewId, chat: Array.isArray(chat), body });
+    const body = (await req.json()) as Record<string, unknown>;
+    const interviewId =
+      typeof body.interviewId === "string" ? body.interviewId : "";
+    const chatInput = body.chat ?? body.messages;
+    const stageValue = body.stage ?? body.type;
+    const stage: ConversationStage =
+      stageValue === "final" ? "final" : "snapshot";
+
+    if (!interviewId || !Array.isArray(chatInput)) {
       return NextResponse.json(
         { success: false, error: "Missing interviewId or chat transcript." },
         { status: 400 },
       );
     }
 
-    // Store in Redis first
-    await redisClient.set(
-      `interview:${interviewId}:chat`,
-      JSON.stringify({
-        chat,
-        stage: stage || "snapshot",
-        updatedAt: Date.now(),
-      }),
-      { ex: TTL_SECONDS },
-    );
-
-    // If stage is "final", store in database and delete from Redis
-    if (stage === "final") {
-      // Verify user is authenticated
-      const { authenticateRequest } = await import("@/lib/auth");
-      const { user: dbUser, error } = await authenticateRequest();
-      
-      if (error) {
-        return NextResponse.json(
-          { success: false, error: "Unauthorized" },
-          { status: 401 },
-        );
-      }
-
-      // Verify interview exists and belongs to user
-      const interview = await prisma.interview.findUnique({
-        where: { id: interviewId },
-      });
-
-      if (!interview) {
-        return NextResponse.json(
-          { success: false, error: "Interview not found" },
-          { status: 404 },
-        );
-      }
-
-      if (interview.userId !== dbUser.id) {
-        return NextResponse.json(
-          { success: false, error: "Unauthorized to update this interview" },
-          { status: 403 },
-        );
-      }
-
-      // Store transcript in database
-      await prisma.interview.update({
-        where: { id: interviewId },
-        data: {
-          transcript: chat as any,
+    const interview = await prisma.interview.findUnique({
+      where: { id: interviewId },
+    });
+    if (!interview) {
+      return NextResponse.json(
+        { success: false, error: "Interview not found" },
+        { status: 404 },
+      );
+    }
+    if (interview.userId !== dbUser.id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Unauthorized to update this interview",
         },
-      });
+        { status: 403 },
+      );
+    }
+    if (stage === "snapshot" && interview.status !== "IN_PROGRESS") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Cannot checkpoint interview with status ${interview.status}.`,
+        },
+        { status: 409 },
+      );
+    }
 
-      // Delete from Redis cache after storing in DB
-      try {
-        await redisClient.del(`interview:${interviewId}:chat`);
-      } catch (redisError) {
-        console.warn("Failed to delete from Redis cache:", redisError);
-        // Non-critical error, continue
+    const elapsedInput = Number(body.activeElapsedSeconds);
+    const requestedElapsedSeconds = Number.isFinite(elapsedInput)
+      ? Math.min(WRAP_UP_AFTER_SEC, Math.max(0, Math.floor(elapsedInput)))
+      : interview.activeElapsedSeconds;
+    const activeElapsedSeconds = Math.max(
+      interview.activeElapsedSeconds,
+      requestedElapsedSeconds,
+    );
+    const expectedRevision =
+      typeof body.snapshotRevision === "number"
+        ? Math.floor(body.snapshotRevision)
+        : null;
+    if (
+      expectedRevision !== null &&
+      expectedRevision !== interview.snapshotRevision
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Interview checkpoint is stale. Reload the latest session.",
+          snapshotRevision: interview.snapshotRevision,
+        },
+        { status: 409 },
+      );
+    }
+
+    const connectionState: ConnectionState | null =
+      body.connectionState === "connected" ||
+      body.connectionState === "disconnected"
+        ? body.connectionState
+        : null;
+    if (
+      connectionState === "connected" &&
+      interview.status === "IN_PROGRESS"
+    ) {
+      const eligibility = getInterviewResumeEligibility(interview);
+      if (!eligibility.allowed) {
+        return NextResponse.json(
+          { success: false, error: eligibility.reason },
+          { status: eligibility.status },
+        );
       }
     }
 
-    return NextResponse.json({ success: true });
-  } catch (error: any) {
+    const chat = normalizeInterviewTranscript(chatInput);
+    const data: Prisma.InterviewUpdateManyMutationInput = {
+      transcript: chat as unknown as Prisma.InputJsonValue,
+      activeElapsedSeconds,
+      snapshotRevision: { increment: 1 },
+      lastSnapshotAt: new Date(),
+      ...(connectionState === "connected"
+        ? { disconnectedAt: null }
+        : connectionState === "disconnected"
+          ? { disconnectedAt: interview.disconnectedAt ?? new Date() }
+          : {}),
+    };
+
+    const updated = await prisma.interview.updateMany({
+      where: {
+        id: interview.id,
+        userId: dbUser.id,
+        snapshotRevision: interview.snapshotRevision,
+      },
+      data,
+    });
+
+    if (updated.count !== 1) {
+      const latest = await prisma.interview.findUnique({
+        where: { id: interview.id },
+        select: { snapshotRevision: true },
+      });
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Interview changed while saving. Retry with the latest revision.",
+          snapshotRevision: latest?.snapshotRevision ?? interview.snapshotRevision,
+        },
+        { status: 409 },
+      );
+    }
+
+    try {
+      const value = JSON.stringify({
+        chat,
+        stage,
+        activeElapsedSeconds,
+        updatedAt: Date.now(),
+      });
+      if (stage === "final") {
+        await redisClient.del(`interview:${interviewId}:chat`);
+      } else {
+        await redisClient.set(`interview:${interviewId}:chat`, value, {
+          ex: TTL_SECONDS,
+        });
+      }
+    } catch (cacheError) {
+      console.warn("Interview transcript cache update failed:", cacheError);
+    }
+
+    return NextResponse.json({
+      success: true,
+      snapshotRevision: interview.snapshotRevision + 1,
+      activeElapsedSeconds,
+    });
+  } catch (error) {
     console.error("Failed to persist interview conversation:", error);
     return NextResponse.json(
       { success: false, error: "Failed to persist conversation." },
@@ -89,4 +179,3 @@ export async function POST(req: Request) {
     );
   }
 }
-

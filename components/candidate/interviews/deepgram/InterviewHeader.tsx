@@ -13,6 +13,7 @@ type InterviewHeaderProps = {
   status: ConnectionStatus;
   startTime: number | null;
   elapsedSeconds: number;
+  remainingSeconds?: number;
   requestId?: string | null;
   isLoading: boolean;
   isEnding?: boolean;
@@ -20,18 +21,21 @@ type InterviewHeaderProps = {
   providerLabel?: string;
   onConnect: () => void;
   onRequestEnd: () => void;
+  connectDisabled?: boolean;
 };
 
 export function InterviewHeader({
   status,
   startTime,
   elapsedSeconds,
+  remainingSeconds,
   requestId = null,
   isLoading,
   isEnding = false,
   providerLabel = "Voice interviewer",
   onConnect,
   onRequestEnd,
+  connectDisabled = false,
 }: InterviewHeaderProps) {
   const controlsDisabled = isLoading || isEnding;
 
@@ -67,7 +71,9 @@ export function InterviewHeader({
                 <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
                 <span className="text-xs font-medium text-green-400">
                   {status === "connected" ? "Connected" : "Disconnected"} •{" "}
-                  {formatElapsed(elapsedSeconds)}
+                  {remainingSeconds !== undefined
+                    ? `${formatElapsed(remainingSeconds)} remaining`
+                    : formatElapsed(elapsedSeconds)}
                 </span>
               </div>
             )}
@@ -92,10 +98,18 @@ export function InterviewHeader({
           ) : (
             <button
               onClick={onConnect}
-              disabled={status === "connecting" || controlsDisabled}
+              disabled={
+                status === "connecting" ||
+                controlsDisabled ||
+                connectDisabled
+              }
               className="px-6 py-2 bg-gradient-to-r from-blue-600 to-cyan-600 rounded-lg font-semibold hover:shadow-lg hover:shadow-blue-500/50 transition disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {status === "connecting" || isLoading ? "Loading..." : "Connect"}
+              {status === "connecting" || isLoading
+                ? "Loading..."
+                : connectDisabled
+                  ? "Resume expired"
+                  : "Connect"}
             </button>
           )}
         </div>

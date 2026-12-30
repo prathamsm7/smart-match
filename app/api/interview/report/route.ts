@@ -70,6 +70,15 @@ export async function POST(req: Request) {
         { status: 403 },
       );
     }
+    if (interview.status !== "COMPLETED" && !interview.report) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "A report is available only after the interview is completed.",
+        },
+        { status: 409 },
+      );
+    }
 
     // Check for existing report: Redis cache first (fastest), then database
     const reportCacheKey = `${REPORT_KEY_PREFIX}:${interviewId}`;

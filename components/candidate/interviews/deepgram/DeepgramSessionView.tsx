@@ -7,12 +7,14 @@ import { InterviewerPanel } from "./InterviewerPanel";
 import { TranscriptPanel } from "./TranscriptPanel";
 import { EndInterviewDialog } from "./EndInterviewDialog";
 import { resolveInterviewTurn } from "./interviewTurn";
+import type { InterviewResumeState } from "@/lib/interview/resume";
 
 type DeepgramSessionViewProps = {
   interviewId: string;
   bootstrapWarning: string | null;
   setBootstrapWarning: (warning: string | null) => void;
   micAllowed: boolean | null;
+  resumeState: InterviewResumeState | null;
 };
 
 export function DeepgramSessionView({
@@ -20,6 +22,7 @@ export function DeepgramSessionView({
   bootstrapWarning,
   setBootstrapWarning,
   micAllowed,
+  resumeState,
 }: DeepgramSessionViewProps) {
   const {
     status,
@@ -27,6 +30,8 @@ export function DeepgramSessionView({
     warning,
     startTime,
     elapsedSeconds,
+    remainingSeconds,
+    resumeExpired,
     textInput,
     setTextInput,
     isAIPlaying,
@@ -39,6 +44,7 @@ export function DeepgramSessionView({
     isEnding,
     requestId,
     micLevel,
+    thinkingStatus,
     connectSession,
     endCall,
     toggleMic,
@@ -49,6 +55,7 @@ export function DeepgramSessionView({
     bootstrapWarning,
     setBootstrapWarning,
     micAllowed,
+    resumeState,
   });
 
   const [showEndConfirm, setShowEndConfirm] = useState(false);
@@ -73,9 +80,11 @@ export function DeepgramSessionView({
           status={status}
           startTime={startTime}
           elapsedSeconds={elapsedSeconds}
+          remainingSeconds={remainingSeconds}
           requestId={requestId}
           isLoading={isLoadingData}
           isEnding={isEnding}
+          connectDisabled={resumeExpired}
           providerLabel="Deepgram Voice Agent interviewer"
           onConnect={() => void connectSession()}
           onRequestEnd={() => {
@@ -94,6 +103,8 @@ export function DeepgramSessionView({
             micAllowed={micAllowed}
             isLoading={isLoadingData}
             isEnding={isEnding}
+            connectDisabled={resumeExpired}
+            thinkingStatus={thinkingStatus}
             onToggleMic={toggleMic}
             onToggleSpeaker={toggleSpeaker}
             onConnectOrEnd={() => {

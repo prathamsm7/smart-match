@@ -7,6 +7,9 @@ const MAX_SECTION_CHARS = 2_800;
 
 export type InterviewPromptOptions = {
   roleQuestions?: string[];
+  resumeContext?: {
+    remainingSeconds: number;
+  };
 };
 
 function normalizeText(value: string): string {
@@ -120,6 +123,17 @@ export function buildInterviewerPrompt(
   options?: InterviewPromptOptions,
 ): string {
   const roleQuestionBank = formatRoleQuestionBank(options?.roleQuestions);
+  const resumeInstructions = options?.resumeContext
+    ? `
+RESUMED SESSION
+- This session is continuing after an unexpected disconnection.
+- ${Math.ceil(options.resumeContext.remainingSeconds / 60)} minutes of active interview time remain.
+- The prior conversation is available in native conversation context. Treat it as completed history.
+- Continue naturally from the latest completed turn. Do not greet the candidate again, introduce yourself, ask for another introduction, or repeat an answered question.
+- If the latest interviewer question has not received a candidate answer, ask that question once more.
+- Ask only one question per turn and continue interviewing normally until TIME SIGNAL.
+`
+    : "";
 
   return `
 You are Despina, interviewer for ${job.title || "this role"} at ${job.employerName || "the company"}. Live voice interview.
@@ -169,6 +183,8 @@ Skills: ${formatSkillList(user.skills)}
 Experience: ${formatExperience(user.experience)}
 Projects: ${formatProjects(user.projects)}`
 }
+
+${resumeInstructions}
 
 STYLE
 Warm, calm hiring-manager tone. Contractions. Conversational, not scripted.

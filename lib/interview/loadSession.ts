@@ -5,6 +5,7 @@ import type {
   InterviewCandidateProfile,
   InterviewJobProfile,
 } from "@/lib/deepgram";
+import { getInterviewResumeEligibility } from "./resume";
 
 export type InterviewSessionProfiles = {
   candidateProfile: InterviewCandidateProfile;
@@ -154,6 +155,16 @@ export async function loadInterviewSession(
         error: `Application status must be INTERVIEW or HIRED. Current status: ${interview.application.status}`,
         status: 409,
       };
+    }
+    if (interview.status === "IN_PROGRESS") {
+      const resumeEligibility = getInterviewResumeEligibility(interview);
+      if (!resumeEligibility.allowed) {
+        return {
+          ok: false,
+          error: resumeEligibility.reason,
+          status: resumeEligibility.status,
+        };
+      }
     }
   }
 

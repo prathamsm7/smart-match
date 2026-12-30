@@ -120,6 +120,10 @@ model Interview {
   transcript    Json?           // Interview transcript stored as JSON
   report        Json?           // Interview report stored as JSON
   reportId      String?         // Reference to interview report (legacy)
+  activeElapsedSeconds Int       @default(0)
+  snapshotRevision     Int       @default(0)
+  lastSnapshotAt       DateTime?
+  disconnectedAt       DateTime?
   startedAt     DateTime?       // When interview was started
   completedAt   DateTime?       // When interview was completed/failed
   createdAt     DateTime        @default(now())

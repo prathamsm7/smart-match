@@ -1,0 +1,5 @@
+ALTER TABLE "Interview"
+ADD COLUMN "activeElapsedSeconds" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "snapshotRevision" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "lastSnapshotAt" TIMESTAMP(3),
+ADD COLUMN "disconnectedAt" TIMESTAMP(3);
