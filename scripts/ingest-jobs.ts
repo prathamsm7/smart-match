@@ -4,7 +4,6 @@ import dotenv from 'dotenv';
 import { storeJob, JobData } from '../lib/agents';
 import { prisma } from '../lib/prisma';
 
-dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 interface IngestOptions {

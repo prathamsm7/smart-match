@@ -7,7 +7,6 @@ import path from 'path';
 import dotenv from 'dotenv';
 import { qdrantClient } from '@/lib/clients';
 
-dotenv.config({ path: '.env.local' });
 dotenv.config();
 
 const prisma = new PrismaClient();

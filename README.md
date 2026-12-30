@@ -22,7 +22,7 @@ Next.js app for AI resume parsing, job matching, ATS review, and live voice inte
 npm install
 ```
 
-2. Create `.env.local` in the project root. `lib/redisClient.js` reads Upstash at import time, so those two variables must be set or API routes that import Redis will fail.
+2. Create `.env` in the project root. This is the single local environment file used by Next.js and Prisma CLI. `lib/redisClient.js` reads Upstash at import time, so those two variables must be set or API routes that import Redis will fail.
 
 ```env
 DATABASE_URL=postgresql://user:password@localhost:5432/smart_resume
