@@ -10,6 +10,7 @@ export function buildVapiInterviewerPrompt(
     projects?: unknown;
     summary?: string | null;
     experience?: unknown;
+    compact?: string | null;
   },
   job: {
     title?: string | null;
@@ -17,6 +18,7 @@ export function buildVapiInterviewerPrompt(
     description?: string | null;
     requirements?: string | null;
     responsibilities?: string | null;
+    compact?: string | null;
   },
 ): string {
   return `
@@ -45,17 +47,17 @@ Never hang up yourself. If they confirm ending, tell them to click Disconnect in
 
 CANDIDATE
 Name: ${user.name || "Unknown"}
-Experience: ${user.totalExperienceYears ?? "NA"} years
+${user.compact?.trim() || `Experience: ${user.totalExperienceYears ?? "NA"} years
 Skills: ${JSON.stringify(user.skills ?? [])}
 Projects: ${JSON.stringify(user.projects ?? [])}
 Summary: ${user.summary || ""}
-Experience: ${JSON.stringify(user.experience ?? [])}
+Experience: ${JSON.stringify(user.experience ?? [])}`}
 
 JOB
-Position: ${job.title || "Unknown"}
+${job.compact?.trim() || `Position: ${job.title || "Unknown"}
 Company: ${job.employerName || "Unknown"}
 Description: ${job.description || ""}
 Requirements: ${job.requirements || ""}
-Responsibilities: ${job.responsibilities || ""}
+Responsibilities: ${job.responsibilities || ""}`}
 `.trim();
 }

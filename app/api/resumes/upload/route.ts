@@ -4,6 +4,7 @@ import { qdrantClient } from "@/lib/clients";
 import { prisma } from "@/lib/prisma";
 import { authenticateRequest } from "@/lib/auth";
 import { checkUsageLimit, incrementUsage } from "@/lib/usageHelper";
+import { ensureResumeSummary } from "@/lib/briefs";
 
 export const maxDuration = 300;
 
@@ -72,6 +73,12 @@ export async function POST(request: NextRequest) {
                 console.log(
                     `✅ Synced metadata for Resume ${resumeId} to Qdrant (Primary: ${isPrimary})`
                 );
+
+                try {
+                    await ensureResumeSummary(resumeId);
+                } catch (briefError) {
+                    console.warn("Resume brief was not stored:", briefError);
+                }
 
                 await incrementUsage(dbUser.id, "resume_upload");
             }

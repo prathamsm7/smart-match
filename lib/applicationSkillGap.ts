@@ -1,5 +1,6 @@
 import redisClient from '@/lib/redisClient';
 import { explainMatchAndSkillGap } from '@/lib/agents';
+import { ensureJobSummary, ensureResumeSummary, generateJobSummary, generateResumeSummary, jobSourceText } from '@/lib/briefs';
 
 export type SkillGapData = {
     matchedSkills: string[];
@@ -39,16 +40,6 @@ async function fromMatchCache(vectorId: string, jobId: string): Promise<SkillGap
     };
 }
 
-function buildJobPayload(job: JobForMatching) {
-    return {
-        jobTitle: job.title ?? '',
-        jobDescription: job.description ?? '',
-        jobRequirements: job.requirements ?? '',
-        jobResponsibilities: job.responsibilities ?? '',
-        employerName: job.employerName ?? '',
-    };
-}
-
 /** Resolve skill gap from snapshot, Redis match cache, or LLM analysis. */
 export async function resolveApplicationSkillGap(
     snapshot: Record<string, unknown>,
@@ -72,7 +63,13 @@ export async function resolveApplicationSkillGap(
         return { matchedSkills: [], missingSkills: [], matchReason: '' };
     }
 
-    const reasoning = await explainMatchAndSkillGap(resumeData, buildJobPayload(job));
+    const resumeSummary = vectorId
+        ? await ensureResumeSummary(vectorId)
+        : await generateResumeSummary(JSON.stringify(resumeData));
+    const jobSummary = jobId
+        ? await ensureJobSummary(jobId)
+        : await generateJobSummary(jobSourceText(job));
+    const reasoning = await explainMatchAndSkillGap(resumeSummary, jobSummary);
     return {
         matchedSkills: reasoning.matchedSkills ?? [],
         missingSkills: reasoning.missingSkills ?? [],

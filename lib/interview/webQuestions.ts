@@ -1,55 +1,81 @@
+import { createHash } from "crypto";
 import redisClient from "@/lib/redisClient";
 import type {
   InterviewCandidateProfile,
   InterviewJobProfile,
 } from "@/lib/deepgram";
-import { ChatOpenAI, tools } from "@langchain/openai";
+import { ChatOpenAI } from "@langchain/openai";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import z from "zod";
+import { createAgent } from "langchain";
 
 const CACHE_TTL_SEC = 7 * 24 * 60 * 60;
 const MAX_QUESTIONS = 20;
 const OPENAI_MODEL = "gpt-4.1-mini";
 
-const SYSTEM_PROMPT = `You generate a structured interview question bank from the job and candidate details.
-Return only valid JSON in this exact shape: {"question":["..."]}.
+const SYSTEM_PROMPT = `
+You are a senior interviewer. Create a structured interview question bank for the role using only the job summary and candidate summary provided below.
 
-QUESTION ORDER
-1. Start with simple prerequisite and foundational questions.
-2. Then ask core technology and role-specific questions.
-3. Then ask practical implementation questions.
-4. End with a small number of debugging, tradeoff, and scenario questions.
+GOAL
+Generate exactly 20 distinct interview questions:
+- 10 Basic
+- 6 Intermediate
+- 4 Advanced
 
-PREREQUISITE MAPPING
-Infer the technologies that the role depends on, even when they are not explicitly listed.
-- React.js roles: cover JavaScript fundamentals first, then React, JSX, components, props, state, hooks, rendering, and the virtual DOM.
-- Node.js roles: cover JavaScript fundamentals first, then Node.js, asynchronous programming, promises, the event loop, modules, APIs, and error handling.
-- Full-stack or web developer roles: cover HTML, CSS, JavaScript, HTTP, browser fundamentals, accessibility, responsive design, frontend, backend, and databases as relevant.
-- Generative AI roles: cover AI first, then tokenization, embeddings, transformers, self-attention, multi-head attention, positional encoding, LLMs, prompting, temperature, top-k, top-p, RAG, vector databases, agents, evaluation, and hallucinations.
-- For every other role, identify its foundational language, platform, protocols, data stores, and core tools before asking framework-specific questions.
+QUESTION DESIGN
+1. Base every question on information explicitly present in the job summary or candidate summary. Do not browse, assume unstated requirements, or introduce technologies, responsibilities, or qualifications that are not supported by the inputs.
+2. Prioritize explicitly required skills and the foundational concepts they rely on.
+3. Tailor questions to the role. Use the candidate summary only when it provides relevant evidence or identifies a specific skill to explore. Do not make unsupported assumptions about the candidate.
+4. Each question should assess one main concept, be clear when read aloud, and invite a substantive answer. Avoid duplicates and near-duplicates.
+5. Do not include answers, hints, scoring rubrics, follow-up questions, or commentary.
 
-QUALITY RULES
-- Questions must match the job requirements, responsibilities, seniority, and candidate profile.
-- The first 6 to 8 questions must be basic and fundamental.
-- Test both explicitly requested skills and their important prerequisites.
-- Keep every question short, simple, and focused on exactly one concept.
-- Never combine multiple questions into one.
-- Do not ask irrelevant comparison questions merely to fill the list.
-- Do not repeat or rephrase a question.
-- Prefer "What is...", "Why is...", and "How does..." for fundamentals.
-- Use candidate experience only to personalize later practical questions; never skip fundamentals because a skill appears on the resume.
-- You MUST use web search before generating the questions.
-- Search for current foundational and core interview topics for the exact job role and its prerequisite technologies.
-- Use the search results to improve coverage, but do not include citations or sources in the questions.
-- Produce exactly the requested number of questions.`;
+DIFFICULTY DEFINITIONS
+- Basic: Assess fundamentals—purpose, core terminology, and how key concepts work. Do not ask about the candidate’s experience, projects, hypothetical scenarios, or trade-offs.
+- Intermediate: Assess how the candidate applies relevant skills in routine work. You may ask about their experience or approach, but keep the scope focused.
+- Advanced: Assess deeper judgment, complex problem-solving, or trade-offs relevant to the role. Use a scenario only if it is grounded in the supplied job or candidate summaries; do not add unstated constraints.
+- Never repeate the same question with rephrasing each question should be unuique.
+- Always start from basics of the role related skills.
 
-function slug(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "unknown"
-  );
+OUTPUT
+Return only these three sections, in this order:
+
+## Basic
+1. [Question]
+...
+10. [Question]
+
+## Intermediate
+1. [Question]
+...
+6. [Question]
+
+## Advanced
+1. [Question]
+...
+4. [Question]
+
+Before responding, verify privately that the counts are exact, each question fits its section’s definition, and none relies on unsupported information. If the inputs do not support a meaningful question, do not invent details; ask me for the missing information instead.`;
+
+function cacheKey(
+  job: InterviewJobProfile,
+  candidate: InterviewCandidateProfile,
+): string {
+  const source = [
+    job.compact?.trim() ||
+      [job.title, job.description, job.requirements, job.responsibilities].join("\n"),
+    candidate.compact?.trim() ||
+      [candidate.summary, String(candidate.totalExperienceYears ?? "")].join("\n"),
+  ].join("\n");
+  const hash = createHash("sha256").update(source).digest("hex").slice(0, 20);
+  return `interview:webq:v5:${hash}`;
 }
+
+const InterviewQuestionBankSchema = z.object({
+  basic: z.array(z.string().describe("A question testing a foundational job-skill concept")).length(10),
+  medium: z.array(z.string().describe("An applied question about using a required job skill")).length(6),
+  advanced: z.array(z.string().describe("A deeper question about a complex job-skill topic")).length(4),
+}).describe("A structured interview question bank with basic, medium, and advanced questions");
+
 
 async function generateQuestions(
   job: InterviewJobProfile,
@@ -58,39 +84,50 @@ async function generateQuestions(
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) return [];
 
-  const model = new ChatOpenAI({
-    apiKey,
-    model: OPENAI_MODEL,
-    temperature: 0.7,
-  }).bindTools(
-    [tools.webSearch({ search_context_size: "low" })],
-    { tool_choice: "required" },
-  );
+  const agent = createAgent({
+    model: new ChatOpenAI({
+      apiKey,
+      model: "gpt-6.2-sol",
+    }),
+    responseFormat: InterviewQuestionBankSchema,
+  });
 
-  const candidatePayload = {
-    skills: candidate.skills,
-    totalExperienceYears: candidate.totalExperienceYears,
-    summary: candidate.summary,
-  };
 
-  const response = await model.invoke([
-    new SystemMessage(SYSTEM_PROMPT),
-    new HumanMessage(
-      [
-        `Job: ${JSON.stringify(job)}`,
-        `Candidate: ${JSON.stringify(candidatePayload)}`,
-        "",
-        `Generate ${MAX_QUESTIONS} interview questions tailored to this job post and candidate profile.`,
-        "Cover role fundamentals first, then applied and scenario questions.",
-        "",
-        'output format - {"question":[]}',
-      ].join("\n"),
-    ),
-  ]);
-  console.log("🚀 ~ generateQuestions ~ response:", response)
+  const jobContext =
+    job.compact?.trim() ||
+    JSON.stringify({
+      title: job.title,
+      employerName: job.employerName,
+      description: job.description,
+      requirements: job.requirements,
+      responsibilities: job.responsibilities,
+    });
+  const candidateContext =
+    candidate.compact?.trim() ||
+    JSON.stringify({
+      skills: candidate.skills,
+      totalExperienceYears: candidate.totalExperienceYears,
+      summary: candidate.summary,
+    });
 
-  const { question } = JSON.parse(response.text) as { question: string[] };
-  return question;
+  const response = await agent.invoke({
+      messages: [
+        new SystemMessage(SYSTEM_PROMPT),
+        new HumanMessage(
+          [
+            `Job summary:\n${jobContext}`,
+            `Candidate summary:\n${candidateContext}`,
+            "",
+            `Generate ${MAX_QUESTIONS} interview questions tailored to this job and candidate.`,
+            "",
+          ].join("\n"),
+        ),
+      ],
+  });
+
+  const bank = response.structuredResponse;
+  if (!bank) return [];
+  return [...(bank.basic ?? []), ...(bank.medium ?? []), ...(bank.advanced ?? [])];
 }
 
 async function readCache(key: string): Promise<string[] | null> {
@@ -116,15 +153,16 @@ export async function fetchRoleInterviewQuestions(
   job: InterviewJobProfile,
   candidate: InterviewCandidateProfile,
 ): Promise<string[]> {
-  const skills = slug(JSON.stringify(candidate.skills ?? [])).slice(0, 60);
-  const cacheKey = `interview:webq:v3:${slug(job.title ?? "")}:${skills}`;
+  const key = cacheKey(job, candidate);
 
-  const cached = await readCache(cacheKey);
+  const cached = await readCache(key);
+
   if (cached?.length) return cached;
 
   try {
     const questions = await generateQuestions(job, candidate);
-    if (questions.length > 0) await writeCache(cacheKey, questions);
+    if (questions.length > 0) await writeCache(key, questions);
+
     return questions;
   } catch (error) {
     console.error("[interview] question generation failed:", error);

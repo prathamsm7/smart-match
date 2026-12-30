@@ -135,14 +135,6 @@ export function InterviewMicProvider({ children }: { children: ReactNode }) {
     worklet.connect(silent);
     silent.connect(ctx.destination);
 
-    console.info("[Deepgram] mic: open", {
-      inputRate,
-      sendRate: TARGET_RATE,
-      echoCancellation: true,
-      noiseSuppression: false,
-      autoGainControl: false,
-    });
-
     const release = () => {
       closed = true;
       worklet.port.onmessage = null;

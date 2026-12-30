@@ -5,6 +5,7 @@ import redisClient from "@/lib/redisClient";
 import { qdrantClient } from "@/lib/clients";
 import { checkUsageLimit, incrementUsage } from "@/lib/usageHelper";
 import { resolveApplicationSkillGap, skillGapToSnapshotFields } from "@/lib/applicationSkillGap";
+import { ensureJobSummary } from "@/lib/briefs";
 
 export async function POST(request: NextRequest) {
     try {
@@ -120,6 +121,11 @@ export async function POST(request: NextRequest) {
                 },
             });
             console.log(`✅ Created job ${jobId} in PostgreSQL (lazy creation)`);
+            try {
+                await ensureJobSummary(job.id);
+            } catch (briefError) {
+                console.warn("Job brief was not stored:", briefError);
+            }
         }
 
         // 7. Resolve skill gap (from client, match cache, or skip LLM on apply)

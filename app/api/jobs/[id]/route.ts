@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { authenticateWithRole } from '@/lib/auth';
 import { storeJob, JobData, embedText, generateEnhancedJobEmbeddingText } from '@/lib/agents';
 import { qdrantClient } from '@/lib/clients';
+import { SUMMARY_VERSION, generateJobSummary, jobSourceText } from '@/lib/briefs';
 
 // GET a single job
 export async function GET(
@@ -111,6 +112,19 @@ export async function PUT(
         employmentType: jobData.employmentType || null,
         applyLink: jobData.applyLink || null,
         responsibilities: jobData.responsibilities || null,
+        brief: {
+          version: SUMMARY_VERSION,
+          summary: await generateJobSummary(jobSourceText({
+            title: jobData.title,
+            employerName: jobData.employerName,
+            location: jobData.location,
+            employmentType: jobData.employmentType,
+            salary: jobData.salary,
+            description: jobData.description,
+            requirements: typeof jobData.requirements === "string" ? jobData.requirements : null,
+            responsibilities: typeof jobData.responsibilities === "string" ? jobData.responsibilities : null,
+          })),
+        },
       },
     });
 

@@ -5,6 +5,8 @@ export type InterviewCandidateProfile = {
   projects?: unknown;
   summary?: string | null;
   experience?: unknown;
+  /** Stored compact brief. Preferred over the raw resume fields. */
+  compact?: string | null;
 };
 
 export type InterviewJobProfile = {
@@ -13,6 +15,8 @@ export type InterviewJobProfile = {
   description?: string | null;
   requirements?: string | null;
   responsibilities?: string | null;
+  /** Stored compact brief. Preferred over the full posting. */
+  compact?: string | null;
 };
 
 export type DeepgramAgentState =

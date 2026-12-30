@@ -152,6 +152,8 @@ type RerankJobInput = {
     requirements?: string | null;
     responsibilities?: string | null;
     location?: string | null;
+    /** Compact brief. When set, the full posting is not sent to the model. */
+    compact?: string | null;
 };
 
 // Mode-aware weights. They sum to 1 per mode so the rubric score stays 0-100.
@@ -240,14 +242,18 @@ export async function rerankJobsWithAI(
         (a, b) => (options.vectorScores[b.id] || 0) - (options.vectorScores[a.id] || 0)
     );
 
-    const jobList = ordered.map((j) => ({
-        id: j.id,
-        title: j.title,
-        location: j.location,
-        requirements: j.requirements,
-        description: j.description,
-        responsibilities: j.responsibilities,
-    }));
+    const jobList = ordered.map((j) =>
+        j.compact?.trim()
+            ? { id: j.id, title: j.title, location: j.location, brief: j.compact }
+            : {
+                id: j.id,
+                title: j.title,
+                location: j.location,
+                requirements: j.requirements,
+                description: j.description,
+                responsibilities: j.responsibilities,
+            }
+    );
 
     const searchContext = options.originalQuery
         ? `User query: "${options.originalQuery}" (rephrased: "${options.rephrasedQuery || options.originalQuery}")`

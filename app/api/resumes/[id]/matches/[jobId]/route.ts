@@ -4,6 +4,7 @@ import { qdrantClient } from '@/lib/clients';
 // Note: qdrantClient is only used as fallback when resume data is not cached
 import redisClient from '@/lib/redisClient';
 import { prisma } from '@/lib/prisma';
+import { ensureJobSummary, ensureResumeSummary } from '@/lib/briefs';
 
 export async function POST(
     request: NextRequest,
@@ -85,19 +86,15 @@ export async function POST(
             );
         }
 
-        // 5. Prepare job data for matching functions
-        const jobDataForMatching = {
-            jobTitle: job.title,
-            jobDescription: job.description || '',
-            jobRequirements: job.requirements,
-            jobResponsibilities: job.responsibilities || '',
-            employerName: job.employerName || '',
-        };
+        const [resumeSummary, jobSummary] = await Promise.all([
+            ensureResumeSummary(resumeId),
+            ensureJobSummary(jobId),
+        ]);
 
         // 6. Run BOTH LLM analyses in PARALLEL for faster response
         const [skillMatch, reasoning] = await Promise.all([
-            calculateSkillAndExperienceMatch(resumeInfo, jobDataForMatching),
-            explainMatchAndSkillGap(resumeInfo, jobDataForMatching)
+            calculateSkillAndExperienceMatch(resumeSummary, jobSummary),
+            explainMatchAndSkillGap(resumeSummary, jobSummary)
         ]);
 
         // 7. Calculate final score

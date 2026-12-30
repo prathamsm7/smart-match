@@ -48,7 +48,7 @@ export async function POST(req: Request) {
     });
 
     if (!grantRes.ok) {
-      console.error("Deepgram auth/grant failed:", grantRes.status);
+      console.error("Deepgram auth/grant failed:", grantRes);
       return NextResponse.json(
         { error: "Failed to mint Deepgram token." },
         { status: 502 },

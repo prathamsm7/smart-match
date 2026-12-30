@@ -1,8 +1,11 @@
-import { openaiClient } from "@/lib/clients";
+import { ensureJobSummary, ensureResumeSummary } from "@/lib/briefs";
 import redisClient from "@/lib/redisClient";
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { HumanMessage, SystemMessage } from "langchain";
+import z from "zod";
+import { ChatBedrockConverse } from "@langchain/aws";
 
 const CHAT_KEY_PREFIX = "interview";
 const REPORT_KEY_PREFIX = "interview:report";
@@ -44,6 +47,7 @@ export async function POST(req: Request) {
         application: {
           include: {
             job: true,
+            resume: { select: { id: true } },
           },
         },
       },
@@ -70,14 +74,13 @@ export async function POST(req: Request) {
     // Check for existing report: Redis cache first (fastest), then database
     const reportCacheKey = `${REPORT_KEY_PREFIX}:${interviewId}`;
     let reportJson: any = null;
-    
+
     // Step 1: Check Redis cache (fastest)
     try {
       const cached = await redisClient.get(reportCacheKey);
       if (cached) {
         // Parse cached report if it's a string
         reportJson = typeof cached === "string" ? JSON.parse(cached) : cached;
-        console.log(`✅ Found cached report in Redis for interview ${interviewId}`);
       }
     } catch (error) {
       console.warn("Failed to read from Redis cache:", error);
@@ -90,8 +93,7 @@ export async function POST(req: Request) {
         // Handle different possible formats
         if (typeof reportData === 'object' && reportData !== null) {
           reportJson = reportData;
-          console.log(`✅ Found report in database for interview ${interviewId}`);
-          
+
           // Optionally re-cache in Redis for faster future access
           try {
             await redisClient.set(
@@ -99,7 +101,6 @@ export async function POST(req: Request) {
               JSON.stringify(reportJson),
               { ex: REPORT_CACHE_TTL }
             );
-            console.log(`✅ Re-cached report in Redis for interview ${interviewId}`);
           } catch (cacheError) {
             console.warn("Failed to re-cache report in Redis:", cacheError);
             // Non-critical, continue
@@ -115,7 +116,7 @@ export async function POST(req: Request) {
       // Generate new report - try to get transcript from cache first, then from database
       let chat: any[] = [];
       let raw = await redisClient.get(`${CHAT_KEY_PREFIX}:${interviewId}:chat`);
-      
+
       if (raw) {
         // Found in cache
         try {
@@ -123,8 +124,8 @@ export async function POST(req: Request) {
           chat = Array.isArray(parsed?.chat)
             ? parsed.chat
             : Array.isArray(parsed)
-            ? parsed
-            : [];
+              ? parsed
+              : [];
         } catch (error) {
           console.error("Failed to parse transcript from cache:", error);
           chat = [];
@@ -146,7 +147,6 @@ export async function POST(req: Request) {
               chat = [transcriptData];
             }
           }
-          console.log(`✅ Fetched transcript from database for interview ${interviewId}`);
         }
       }
 
@@ -158,11 +158,13 @@ export async function POST(req: Request) {
         );
       }
 
-      const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-
-      if (!apiKey) {
+      if (
+        !process.env.BEDROCK_AWS_REGION ||
+        !process.env.BEDROCK_AWS_ACCESS_KEY_ID ||
+        !process.env.BEDROCK_AWS_SECRET_ACCESS_KEY
+      ) {
         return NextResponse.json(
-          { success: false, error: "Missing Gemini API key for report generation." },
+          { success: false, error: "Missing Bedrock credentials for report generation." },
           { status: 500 },
         );
       }
@@ -175,13 +177,27 @@ export async function POST(req: Request) {
       const snapshot = interview.application.snapshot as any;
       const candidateName = interview.user?.name || snapshot?.name || "Unknown";
 
+      let jobSummary = "";
+      let resumeSummary = "";
+      try {
+        [jobSummary, resumeSummary] = await Promise.all([
+          ensureJobSummary(interview.application.jobId),
+          interview.application.resume?.id
+            ? ensureResumeSummary(interview.application.resume.id)
+            : Promise.resolve(""),
+        ]);
+      } catch (briefError) {
+        console.warn("Summary unavailable for report:", briefError);
+      }
+
       const candidateProfile = `
         Name: ${candidateName}
+        ${resumeSummary}
       `.trim();
 
       const prompt = `
                 ROLE:
-                You are a strict, objective interview evaluator used for hiring decisions. You are also a technical interviewer and interview report generator.
+                You are a strict, objective interview evaluator and report generator used for hiring decisions.
 
                 TASK:
                 Analyze the interview conversation and generate a structured interview report in JSON format.
@@ -189,7 +205,6 @@ export async function POST(req: Request) {
                 Do NOT invent information, infer intent, or inflate scores.
 
                 INPUTS:
-                - conversationTranscript: ${transcript}
                 - candidateProfileDetails: ${candidateProfile}
 
                 GLOBAL RULES:
@@ -295,52 +310,6 @@ export async function POST(req: Request) {
                 - Hallucinated technical concepts
                 - Severe misunderstanding of core job requirements
 
-                ────────────────────────────────
-                OUTPUT JSON SCHEMA (STRICT)
-                ────────────────────────────────
-
-                {
-                "candidateOverview": {
-                    "name": string | null,
-                    "roleInterviewedFor": string,
-                    "experienceLevel": "junior" | "mid" | "senior" | null
-                },
-                "technicalSkillsAssessment": [
-                    {
-                    "skill": string,
-                    "proficiency": "poor" | "basic" | "intermediate" | "advanced",
-                    "evidence": string
-                    }
-                ],
-                "problemSolving": {
-                    "logicalReasoning": "poor" | "basic" | "intermediate" | "advanced" | null,
-                    "approachToUnknownProblems": string | null,
-                    "useOfExamples": "none" | "limited" | "adequate" | "strong" | null
-                },
-                "communicationSkills": {
-                    "clarity": "poor" | "basic" | "intermediate" | "advanced",
-                    "structure": "poor" | "basic" | "intermediate" | "advanced",
-                    "confidence": "low" | "medium" | "high"
-                },
-                "strengths": [
-                    { "description": string, "evidence": string }
-                ],
-                "areasForImprovement": [
-                    { "description": string, "evidence": string }
-                ],
-                "scores": {
-                    "technical": number,
-                    "communication": number,
-                    "problemSolving": number,
-                    "overall": number
-                },
-                "hiringRecommendation": {
-                    "decision": "strong_hire" | "hire" | "borderline" | "no_hire",
-                    "justification": string
-                },
-                "recruiterSummary": string
-                }
-
                 FINAL CHECK:
                 - JSON only
                 - No trailing commas
@@ -348,24 +317,78 @@ export async function POST(req: Request) {
 
                 `;
 
-      const response = await openaiClient.chat.completions.create({
-        model: 'gpt-5.6-luna',
-        messages: [
-          {
-            role: "system",
-            content: "You are an expert interviwer and interview report generator. Always follow instructions with exact formatting."
-          },
-          {
-            role: "user",
-            content: prompt.trim()
-          }
-        ],
-        // temperature: 0.1,
-        response_format: { type: "json_object" }
+
+      const ProficiencyEnum = z.enum(["poor", "basic", "intermediate", "advanced"]);
+
+      const InterviewReportSchema = z.object({
+        candidateOverview: z.object({
+          name: z.string().nullable(),
+          roleInterviewedFor: z.string(),
+          experienceLevel: z.enum(["junior", "mid", "senior"]).nullable(),
+        }),
+        technicalSkillsAssessment: z.array(
+          z.object({
+            skill: z.string(),
+            proficiency: ProficiencyEnum,
+            evidence: z.string(),
+          })
+        ),
+        problemSolving: z.object({
+          logicalReasoning: ProficiencyEnum.nullable(),
+          approachToUnknownProblems: z.string().nullable(),
+          useOfExamples: z.enum(["none", "limited", "adequate", "strong"]).nullable(),
+        }),
+        communicationSkills: z.object({
+          clarity: ProficiencyEnum,
+          structure: ProficiencyEnum,
+          confidence: z.enum(["low", "medium", "high"]),
+        }),
+        strengths: z.array(
+          z.object({
+            description: z.string(),
+            evidence: z.string(),
+          })
+        ),
+        areasForImprovement: z.array(
+          z.object({
+            description: z.string(),
+            evidence: z.string(),
+          })
+        ),
+        scores: z.object({
+          technical: z.number(),
+          communication: z.number(),
+          problemSolving: z.number(),
+          overall: z.number(),
+        }),
+        hiringRecommendation: z.object({
+          decision: z.enum(["strong_hire", "hire", "borderline", "no_hire"]),
+          justification: z.string(),
+        }),
+        recruiterSummary: z.string(),
       });
 
-      const report = response.choices[0]?.message?.content?.trim() || '';
-      reportJson = JSON.parse(report);
+      const llm = new ChatBedrockConverse({
+        model: "us.amazon.ergo-1.0",
+        region: process.env.BEDROCK_AWS_REGION,
+        credentials: {
+          accessKeyId: process.env.BEDROCK_AWS_ACCESS_KEY_ID!,
+          secretAccessKey: process.env.BEDROCK_AWS_SECRET_ACCESS_KEY!,
+        },
+        supportsToolChoiceValues:["auto","any","tool"]
+      }).withStructuredOutput(InterviewReportSchema)
+
+      const messages = [
+        new SystemMessage(prompt),
+        new HumanMessage(
+          [jobSummary ? `Job summary:\n${jobSummary}` : "", `conversation transcript:\n${transcript}`]
+            .filter(Boolean)
+            .join("\n\n"),
+        ),
+      ];
+
+      reportJson = await llm.invoke(messages)
+
 
       // Store the newly generated report in database and cache
       try {
@@ -381,7 +404,6 @@ export async function POST(req: Request) {
             }),
           },
         });
-        console.log(`✅ Stored report in database for interview ${interviewId}`);
 
         // Also cache in Redis for faster future access
         try {
@@ -390,7 +412,6 @@ export async function POST(req: Request) {
             JSON.stringify(reportJson),
             { ex: REPORT_CACHE_TTL }
           );
-          console.log(`✅ Cached report in Redis for interview ${interviewId} (TTL: ${REPORT_CACHE_TTL}s)`);
         } catch (cacheError) {
           console.warn("Failed to cache report in Redis:", cacheError);
           // Non-critical, continue
@@ -410,7 +431,6 @@ export async function POST(req: Request) {
               completedAt: new Date(),
             },
           });
-          console.log(`✅ Updated interview status to COMPLETED for interview ${interviewId}`);
         } catch (error) {
           console.warn("Failed to update interview status:", error);
           // Non-critical, continue
@@ -420,20 +440,23 @@ export async function POST(req: Request) {
 
     // Filter report data based on user role
     if (userRole === "candidate") {
-      // Remove hiring recommendation and recruiter summary for candidates
-      const { hiringRecommendation, recruiterSummary, ...candidateReport } = reportJson;
-      return NextResponse.json({ 
-        success: true, 
+      const {
+        hiringRecommendation: _hiringRecommendation,
+        recruiterSummary: _recruiterSummary,
+        ...candidateReport
+      } = reportJson;
+      return NextResponse.json({
+        success: true,
         report: candidateReport,
-        role: userRole 
+        role: userRole
       });
     }
 
     // Return full report for recruiters
-    return NextResponse.json({ 
-      success: true, 
+    return NextResponse.json({
+      success: true,
       report: reportJson,
-      role: userRole 
+      role: userRole
     });
   } catch (error: any) {
     console.error("Failed to generate interview report:", error);

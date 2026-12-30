@@ -36,6 +36,7 @@ model Resume {
   userId       String
   user         User             @relation(fields: [userId], references: [id])
   json         Json?
+  brief        Json? // compact resume brief reused by search, match, interview, report
   vectorId     String? // Qdrant ID returned after upload
   isPrimary    Boolean          @default(false)
   createdAt    DateTime         @default(now())
@@ -53,6 +54,7 @@ model Job {
   employmentType   String?
   applyLink        String?
   responsibilities String?
+  brief            Json? // compact job brief reused by search, match, interview, report
   postedBy       String? // User ID of the recruiter who posted this job
   poster         User?   @relation("JobPoster", fields: [postedBy], references: [id])
   createdAt           DateTime @default(now())

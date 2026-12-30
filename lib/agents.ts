@@ -6,6 +6,7 @@ import { normalizeExperienceScore } from './helpers';
 import redisClient from './redisClient';
 import { prisma } from './prisma';
 import { openaiClient, qdrantClient } from './clients';
+import { SUMMARY_VERSION, generateJobSummary, jobSourceText } from './briefs';
 
 
 /**
@@ -91,7 +92,7 @@ async function generateEnhancedJobEmbeddingText(jobData: JobData): Promise<strin
 
 
 // Helper functions for job matching
-async function explainMatchAndSkillGap(resume: any, job: any) {
+async function explainMatchAndSkillGap(resumeSummary: string, jobSummary: string) {
     const prompt = `You are an AI Career Coach helping a job seeker understand how well they match a job.
                     You are speaking DIRECTLY TO THE CANDIDATE (use "you" and "your", NOT "the candidate").
                     Extract ONLY factual insights — no assumptions.
@@ -115,12 +116,10 @@ async function explainMatchAndSkillGap(resume: any, job: any) {
                     - Focus on technical match, role fit, and relevant experience
 
                     Your Resume:
-                    Skills: ${resume.skills?.join(", ") || ""}
-                    Experience: ${resume.experience?.map((e: any) => e.description).join(", ") || ""}
-                    Summary: ${resume.summary || ""}
+                    ${resumeSummary}
 
-                    Job Description: ${job.jobDescription || ""}
-                    Job Requirements: ${job?.jobRequirements || ""}
+                    Job:
+                    ${jobSummary}
 
                     Task:
                     - Compare job required skills vs your skills
@@ -160,38 +159,19 @@ async function explainMatchAndSkillGap(resume: any, job: any) {
     }
 }
 
-async function calculateSkillAndExperienceMatch(resume: any, job: any) {
-    const resumeSkills = resume.skills || [];
-    const experiences = resume.experience || [];
-
-    // Format experiences for the prompt
-    const experienceText = experiences.map((exp: any, idx: number) => {
-        return `Experience ${idx + 1}:
-                - Title: ${exp.title || "N/A"}
-                - Company: ${exp.company || "N/A"}
-                - Duration: ${exp.startDate || "N/A"} to ${exp.endDate || "N/A"}
-                - Description: ${exp.description || "N/A"}`
-    }).join("\n\n");
-
+async function calculateSkillAndExperienceMatch(resumeSummary: string, jobSummary: string) {
     const prompt = `
         You are an expert recruiter analyzing how well a candidate matches a job posting.
         
-        Analyze the candidate's resume against the job requirements and calculate:
+        Analyze the candidate's resume summary against the job summary and calculate:
         1. Skill Match: Compare candidate skills with job required skills
         2. Experience Relevance: Evaluate how relevant the candidate's work experience is to the job
         
-        Candidate Resume:
-        Skills: ${resumeSkills.join(", ")}
-        Summary: ${resume.summary || "N/A"}
+        Resume summary:
+        ${resumeSummary}
         
-        Candidate Experience:
-        ${experienceText || "No experience listed"}
-        
-        Job Posting:
-        Title: ${job.jobTitle || ""}
-        Description: ${job.jobDescription || ""}
-        Responsibilities: ${job.jobResponsibilities || ""}
-        Requirements: ${job.jobRequirements || ""}
+        Job summary:
+        ${jobSummary}
         
         TASKS:
         1. Extract ALL technical skills, tools, frameworks, and technologies mentioned in the job posting
@@ -465,6 +445,8 @@ export async function storeJob(jobData: JobData): Promise<string> {
         const vectorText = await generateEnhancedJobEmbeddingText(jobData);
         console.log("✅ Generated enhanced job embedding text");
 
+        const summary = await generateJobSummary(jobSourceText(jobData));
+
         // 3. Generate embedding
         const vector = await embedText(vectorText);
 
@@ -481,6 +463,7 @@ export async function storeJob(jobData: JobData): Promise<string> {
                 applyLink: jobData.applyLink || null,
                 responsibilities: jobData.responsibilities || null,
                 postedBy: jobData.postedBy || null,
+                brief: { version: SUMMARY_VERSION, summary },
             },
         });
         

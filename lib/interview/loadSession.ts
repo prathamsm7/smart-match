@@ -1,3 +1,4 @@
+import { ensureJobSummary, ensureResumeSummary } from "@/lib/briefs";
 import { prisma } from "@/lib/prisma";
 import { createServerSupabase } from "@/lib/superbase/server";
 import type {
@@ -157,6 +158,19 @@ export async function loadInterviewSession(
   }
 
   const { candidateProfile, jobProfile } = buildProfiles(interview);
+
+  try {
+    const [jobSummary, resumeSummary] = await Promise.all([
+      ensureJobSummary(interview.application.jobId),
+      interview.application.resume?.id
+        ? ensureResumeSummary(interview.application.resume.id)
+        : Promise.resolve(""),
+    ]);
+    jobProfile.compact = jobSummary;
+    candidateProfile.compact = resumeSummary;
+  } catch (error) {
+    console.warn("[interview] compact brief unavailable:", error);
+  }
 
   return {
     ok: true,

@@ -52,6 +52,7 @@ export async function buildDeepgramSessionConfig(
   interviewId: string,
 ): Promise<AgentSessionConfig> {
   const agent = await fetchDeepgramSessionAgent(interviewId);
+  const timestamp = new Date()
 
   return {
     auth: {
@@ -68,5 +69,6 @@ export async function buildDeepgramSessionConfig(
         sampleRate: DEEPGRAM_AUDIO.outputSampleRate,
       },
     },
+    tags:[`interview-${interviewId}`,`${timestamp}`]
   };
 }

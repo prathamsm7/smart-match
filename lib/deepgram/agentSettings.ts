@@ -2,6 +2,7 @@ import type { AgentSettingsObject } from "@deepgram/react";
 import {
   DEEPGRAM_MANAGED_THINK_MODEL,
   END_INTERVIEW_FUNCTION_NAME,
+  DEEPGRAM_MANAGED_THINK_MODEL_PROVIDER
 } from "./constants";
 import {
   buildInterviewGreeting,
@@ -104,10 +105,8 @@ export function buildInterviewAgentSettings(
     },
     think: {
       provider: {
-        type: "open_ai",
-        model: DEEPGRAM_MANAGED_THINK_MODEL,
-        // gpt-5.x rejects function tools unless reasoning effort is none.
-        reasoning_mode: "none",
+        type: DEEPGRAM_MANAGED_THINK_MODEL_PROVIDER || "google",
+        model: DEEPGRAM_MANAGED_THINK_MODEL || "gemini-3.8-flash",
       },
       prompt,
       functions: [END_INTERVIEW_FUNCTION],
@@ -117,7 +116,6 @@ export function buildInterviewAgentSettings(
         type: "deepgram",
         version: "v2",
         model: "flux-priya-en",
-        // 0 is the tuned delivery. Higher values add the extra vocal fillers.
         expressivity: 0,
       },
     },

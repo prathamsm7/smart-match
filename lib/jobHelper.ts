@@ -12,6 +12,7 @@ import {
     type RerankDimensions,
 } from './candidateProfile';
 import type { JobSearchMode, JobSearchParams } from './jobSearch.types';
+import { ensureJobSummary, ensureResumeSummary } from './briefs';
 
 const RETRIEVAL_LIMIT = 30;
 const RESULT_LIMIT = 20;
@@ -116,6 +117,15 @@ export async function searchJobsForResume(resumeId: string, params: JobSearchPar
     }
 
     const { profile, profileVector } = await loadResumeContext(resumeId);
+    let resumeSummary = "";
+    try {
+        resumeSummary = await ensureResumeSummary(resumeId);
+    } catch (error) {
+        console.warn("[search] resume summary unavailable:", error);
+    }
+    const rankingProfile = resumeSummary
+        ? { ...profile, profileSummary: resumeSummary }
+        : profile;
 
     let searchVector = profileVector;
     let rephrasedQuery: string | undefined;
@@ -149,7 +159,17 @@ export async function searchJobsForResume(resumeId: string, params: JobSearchPar
 
     const jobs = await prisma.job.findMany({ where: { id: { in: jobIds } } }) as JobRow[];
 
-    const rankings = await rerankJobsWithAI(profile, jobs, {
+    const jobsForRank = await Promise.all(
+        jobs.map(async (job) => ({
+            ...job,
+            compact: await ensureJobSummary(job.id).catch(() => ""),
+        })),
+    );
+
+    const rankings = await rerankJobsWithAI(
+        rankingProfile,
+        jobsForRank,
+        {
         mode,
         originalQuery: query,
         rephrasedQuery,
