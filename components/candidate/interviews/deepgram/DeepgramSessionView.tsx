@@ -28,6 +28,7 @@ export function DeepgramSessionView({
     status,
     chat,
     warning,
+    dismissWarning,
     startTime,
     elapsedSeconds,
     remainingSeconds,
@@ -120,6 +121,7 @@ export function DeepgramSessionView({
             isAIPlaying={turn.isAgentSpeaking}
             hearingUser={turn.isUserSpeaking}
             warning={warning}
+            onDismissWarning={dismissWarning}
             micAllowed={micAllowed}
             textInput={textInput}
             isEnding={isEnding}

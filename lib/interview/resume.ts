@@ -63,13 +63,13 @@ export function normalizeInterviewTranscript(
 export function getInterviewResumeDeadline(
   interview: Pick<
     InterviewResumeSource,
-    "disconnectedAt" | "lastSnapshotAt" | "startedAt"
+    "disconnectedAt"
   >,
 ): Date | null {
-  const interruptionStarted =
-    interview.disconnectedAt ?? interview.lastSnapshotAt ?? interview.startedAt;
-  if (!interruptionStarted) return null;
-  return new Date(interruptionStarted.getTime() + INTERVIEW_RESUME_WINDOW_MS);
+  if (!interview.disconnectedAt) return null;
+  return new Date(
+    interview.disconnectedAt.getTime() + INTERVIEW_RESUME_WINDOW_MS,
+  );
 }
 
 export function getInterviewResumeEligibility(

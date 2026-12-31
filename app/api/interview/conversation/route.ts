@@ -155,7 +155,9 @@ export async function POST(req: Request) {
         activeElapsedSeconds,
         updatedAt: Date.now(),
       });
-      if (stage === "final") {
+      if (!redisClient) {
+        // Database is the source of truth; Redis is an optional cache.
+      } else if (stage === "final") {
         await redisClient.del(`interview:${interviewId}:chat`);
       } else {
         await redisClient.set(`interview:${interviewId}:chat`, value, {

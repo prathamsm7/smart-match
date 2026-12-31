@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, User, Send, AlertCircle } from "lucide-react";
+import { Bot, User, Send, AlertCircle, X } from "lucide-react";
 import type {
   ChatMessage,
   ConnectionStatus,
@@ -17,6 +17,7 @@ type TranscriptPanelProps = {
   isEnding: boolean;
   onTextInputChange: (value: string) => void;
   onSendText: () => void;
+  onDismissWarning: () => void;
 };
 
 export function TranscriptPanel({
@@ -30,6 +31,7 @@ export function TranscriptPanel({
   isEnding,
   onTextInputChange,
   onSendText,
+  onDismissWarning,
 }: TranscriptPanelProps) {
   const inputDisabled = status !== "connected" || isEnding;
   return (
@@ -152,9 +154,18 @@ export function TranscriptPanel({
 
       {warning && !isEnding && (
         <div className="mx-6 mb-4 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
-          <div className="flex items-center space-x-2 text-yellow-400 text-sm">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{warning}</span>
+          <div className="flex items-start gap-2 text-yellow-400 text-sm">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="flex-1">{warning}</span>
+            <button
+              type="button"
+              onClick={onDismissWarning}
+              className="text-yellow-300 hover:text-yellow-100 transition-colors"
+              aria-label="Dismiss warning"
+              title="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}

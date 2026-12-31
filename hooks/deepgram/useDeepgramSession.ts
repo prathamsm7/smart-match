@@ -79,6 +79,7 @@ export function useDeepgramSession({
       : null,
   );
   const [resumeExpired, setResumeExpired] = useState(false);
+  const [dismissedWarning, setDismissedWarning] = useState<string | null>(null);
 
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const micLevelIntervalRef = useRef<ReturnType<typeof setInterval> | null>(
@@ -102,10 +103,14 @@ export function useDeepgramSession({
   const persistSnapshotRef = useRef<
     (connectionState?: "connected" | "disconnected") => Promise<void>
   >(async () => {});
+  const scheduleCheckpointRef = useRef<() => void>(() => {});
   const thinkingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const resumeDeadlineRef = useRef(resumeDeadline);
+  const snapshotDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   elapsedSecondsRef.current = elapsedSeconds;
   resumeDeadlineRef.current = resumeDeadline;
@@ -202,6 +207,18 @@ export function useDeepgramSession({
   );
 
   persistSnapshotRef.current = persistSnapshot;
+
+  const scheduleCheckpoint = useCallback(() => {
+    if (snapshotDebounceRef.current) {
+      clearTimeout(snapshotDebounceRef.current);
+    }
+    snapshotDebounceRef.current = setTimeout(() => {
+      snapshotDebounceRef.current = null;
+      void persistSnapshotRef.current();
+    }, 750);
+  }, []);
+
+  scheduleCheckpointRef.current = scheduleCheckpoint;
 
   const finalizeInterview = useCallback(
     async (messages: ChatMessage[]) => {
@@ -362,6 +379,7 @@ export function useDeepgramSession({
       updateLiveChat((prev) =>
         appendConversationFragment(prev, role, content, "audio"),
       );
+      scheduleCheckpointRef.current();
     };
 
     const onUserStartedSpeaking = () => {
@@ -401,7 +419,7 @@ export function useDeepgramSession({
     const onAgentAudioDone = () => {
       console.info("[Deepgram] turn: agent-audio-done");
       updateLiveChat((prev) => markChatSettled(prev));
-      window.setTimeout(() => void persistSnapshotRef.current(), 0);
+      scheduleCheckpointRef.current();
     };
 
     session.on("welcome", onWelcome);
@@ -473,7 +491,21 @@ export function useDeepgramSession({
   chatSnapshotRef.current = liveChat;
 
   const status = mapAgentStateToConnectionStatus(state);
-  const warning = sessionWarning || bootstrapWarning || micError;
+  const warningSource = sessionWarning || bootstrapWarning || micError;
+  const warning =
+    warningSource && warningSource !== dismissedWarning ? warningSource : null;
+
+  const dismissWarning = useCallback(() => {
+    if (warningSource) setDismissedWarning(warningSource);
+  }, [warningSource]);
+
+  useEffect(() => {
+    if (!warningSource) return;
+    const timeout = window.setTimeout(() => {
+      setDismissedWarning(warningSource);
+    }, 10_000);
+    return () => window.clearTimeout(timeout);
+  }, [warningSource]);
 
   useEffect(() => {
     if (state !== "connected") {
@@ -537,13 +569,13 @@ export function useDeepgramSession({
   }, [state, startTime, clearTimer]);
 
   useEffect(() => {
-    if (state !== "connected") return;
-    const checkpoint = setInterval(
-      () => void persistSnapshotRef.current(),
-      5_000,
-    );
-    return () => clearInterval(checkpoint);
-  }, [state]);
+    return () => {
+      if (snapshotDebounceRef.current) {
+        clearTimeout(snapshotDebounceRef.current);
+        snapshotDebounceRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (resumeDeadline == null) {
@@ -692,6 +724,7 @@ export function useDeepgramSession({
     isUserSpeaking,
     chat: liveChat,
     warning,
+    dismissWarning,
     startTime,
     elapsedSeconds,
     remainingSeconds: Math.max(0, WRAP_UP_AFTER_SEC - elapsedSeconds),
