@@ -4,12 +4,12 @@ import { authenticateRequest } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import redisClient from "@/lib/redisClient";
 import {
+  getActiveInterviewElapsedSeconds,
   getInterviewResumeEligibility,
   normalizeInterviewTranscript,
 } from "@/lib/interview/resume";
 import { loadInterviewRuntimeConfig } from "@/lib/interview/runtimeConfig.server";
-
-const TTL_SECONDS = 6 * 60 * 60;
+import { checkUsageLimit, incrementUsage } from "@/lib/usageHelper";
 
 type ConversationStage = "snapshot" | "final";
 type ConnectionState = "connected" | "disconnected";
@@ -58,7 +58,11 @@ export async function POST(req: Request) {
         { status: 403 },
       );
     }
-    if (stage === "snapshot" && interview.status !== "IN_PROGRESS") {
+    if (
+      stage === "snapshot" &&
+      interview.status !== "PENDING" &&
+      interview.status !== "IN_PROGRESS"
+    ) {
       return NextResponse.json(
         {
           success: false,
@@ -68,33 +72,33 @@ export async function POST(req: Request) {
       );
     }
 
-    const elapsedInput = Number(body.activeElapsedSeconds);
-    const requestedElapsedSeconds = Number.isFinite(elapsedInput)
-      ? Math.min(
-          runtimeConfig.maxDurationSeconds,
-          Math.max(0, Math.floor(elapsedInput)),
-        )
-      : interview.activeElapsedSeconds;
-    const activeElapsedSeconds = Math.max(
-      interview.activeElapsedSeconds,
-      requestedElapsedSeconds,
-    );
-    const expectedRevision =
-      typeof body.snapshotRevision === "number"
-        ? Math.floor(body.snapshotRevision)
-        : null;
-    if (
-      expectedRevision !== null &&
-      expectedRevision !== interview.snapshotRevision
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Interview checkpoint is stale. Reload the latest session.",
-          snapshotRevision: interview.snapshotRevision,
+    if (stage === "snapshot" && interview.status === "PENDING") {
+      const usage = await checkUsageLimit(dbUser.id, "interview");
+      if (!usage.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Monthly AI interview limit reached",
+            limit: usage.limit,
+            used: usage.used,
+            upgradeRequired: true,
+          },
+          { status: 403 },
+        );
+      }
+
+      const now = new Date();
+      const started = await prisma.interview.updateMany({
+        where: { id: interview.id, status: "PENDING" },
+        data: {
+          status: "IN_PROGRESS",
+          startedAt: now,
+          lastSnapshotAt: now,
         },
-        { status: 409 },
-      );
+      });
+      if (started.count > 0) {
+        await incrementUsage(dbUser.id, "interview");
+      }
     }
 
     const connectionState: ConnectionState | null =
@@ -119,58 +123,48 @@ export async function POST(req: Request) {
       }
     }
 
-    const chat = normalizeInterviewTranscript(chatInput);
-    const data: Prisma.InterviewUpdateManyMutationInput = {
-      transcript: chat as unknown as Prisma.InputJsonValue,
-      activeElapsedSeconds,
-      snapshotRevision: { increment: 1 },
-      lastSnapshotAt: new Date(),
-      ...(connectionState === "connected"
-        ? { disconnectedAt: null }
+    const now = new Date();
+    let startedAt = interview.startedAt ?? now;
+    if (
+      connectionState === "connected" &&
+      interview.startedAt &&
+      interview.disconnectedAt
+    ) {
+      startedAt = new Date(
+        interview.startedAt.getTime() +
+          (now.getTime() - interview.disconnectedAt.getTime()),
+      );
+    }
+    const disconnectedAt =
+      connectionState === "connected"
+        ? null
         : connectionState === "disconnected"
-          ? { disconnectedAt: interview.disconnectedAt ?? new Date() }
-          : {}),
-    };
+          ? interview.disconnectedAt ?? now
+          : interview.disconnectedAt;
+    const activeElapsedSeconds = Math.min(
+      runtimeConfig.maxDurationSeconds,
+      getActiveInterviewElapsedSeconds({
+        startedAt,
+        disconnectedAt,
+      }, now),
+    );
 
-    const updated = await prisma.interview.updateMany({
-      where: {
-        id: interview.id,
-        userId: dbUser.id,
-        snapshotRevision: interview.snapshotRevision,
-      },
+    const chat = normalizeInterviewTranscript(chatInput);
+    const data = {
+      transcript: chat as unknown as Prisma.InputJsonValue,
+      startedAt,
+      disconnectedAt,
+      lastSnapshotAt: now,
+    } as unknown as Prisma.InterviewUpdateInput;
+
+    await prisma.interview.update({
+      where: { id: interview.id },
       data,
     });
 
-    if (updated.count !== 1) {
-      const latest = await prisma.interview.findUnique({
-        where: { id: interview.id },
-        select: { snapshotRevision: true },
-      });
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Interview changed while saving. Retry with the latest revision.",
-          snapshotRevision: latest?.snapshotRevision ?? interview.snapshotRevision,
-        },
-        { status: 409 },
-      );
-    }
-
     try {
-      const value = JSON.stringify({
-        chat,
-        stage,
-        activeElapsedSeconds,
-        updatedAt: Date.now(),
-      });
-      if (!redisClient) {
-        // Database is the source of truth; Redis is an optional cache.
-      } else if (stage === "final") {
+      if (redisClient && stage === "final") {
         await redisClient.del(`interview:${interviewId}:chat`);
-      } else {
-        await redisClient.set(`interview:${interviewId}:chat`, value, {
-          ex: TTL_SECONDS,
-        });
       }
     } catch (cacheError) {
       console.warn("Interview transcript cache update failed:", cacheError);
@@ -178,7 +172,6 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      snapshotRevision: interview.snapshotRevision + 1,
       activeElapsedSeconds,
     });
   } catch (error) {

@@ -112,8 +112,6 @@ export const interviewsService = {
     messages: any[],
     type: string,
     resume?: {
-      activeElapsedSeconds: number;
-      snapshotRevision: number;
       connectionState?: "connected" | "disconnected";
     },
   ) {

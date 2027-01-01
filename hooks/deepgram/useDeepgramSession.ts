@@ -95,7 +95,6 @@ export function useDeepgramSession({
   const stopAgentRef = useRef<() => void>(() => {});
   const wrapUpSignaledRef = useRef(false);
   const elapsedSecondsRef = useRef(elapsedSeconds);
-  const snapshotRevisionRef = useRef(resumeState?.snapshotRevision ?? 0);
   const snapshotInFlightRef = useRef<Promise<void> | null>(null);
   const snapshotRequestedRef = useRef(false);
   const snapshotConnectionStateRef = useRef<
@@ -165,17 +164,14 @@ export function useDeepgramSession({
           snapshotConnectionStateRef.current = undefined;
 
           try {
-            const result = await interviewsService.persistConversation(
+            await interviewsService.persistConversation(
               interviewId,
               markChatSettled(chatSnapshotRef.current),
               "snapshot",
               {
-                activeElapsedSeconds: elapsedSecondsRef.current,
-                snapshotRevision: snapshotRevisionRef.current,
                 connectionState: pendingConnectionState,
               },
             );
-            snapshotRevisionRef.current = result.snapshotRevision;
             if (pendingConnectionState === "connected") {
               setResumeDeadline(null);
               setResumeExpired(false);
@@ -232,17 +228,11 @@ export function useDeepgramSession({
       setLiveChat(settled);
 
       try {
-        await persistSnapshot();
-        const finalCheckpoint = await interviewsService.persistConversation(
+        await interviewsService.persistConversation(
           interviewId,
           settled,
           "final",
-          {
-            activeElapsedSeconds: elapsedSecondsRef.current,
-            snapshotRevision: snapshotRevisionRef.current,
-          },
         );
-        snapshotRevisionRef.current = finalCheckpoint.snapshotRevision;
         await interviewsService.updateInterviewStatus(interviewId, "COMPLETED");
         router.push(`/interview/report?interviewId=${interviewId}`);
       } catch (error) {
@@ -253,7 +243,7 @@ export function useDeepgramSession({
         setSessionWarning("Failed to save interview. Please try again.");
       }
     },
-    [interviewId, persistSnapshot, router],
+    [interviewId, router],
   );
 
   const finalizeRef = useRef(finalizeInterview);
@@ -326,7 +316,6 @@ export function useDeepgramSession({
       console.warn("[Deepgram] agent error:", message);
       clearThinkingStatus();
       setSessionWarning(message);
-      void persistSnapshotRef.current();
     };
 
     const onWarning = (msg: unknown) => {
@@ -381,7 +370,6 @@ export function useDeepgramSession({
       updateLiveChat((prev) =>
         appendConversationFragment(prev, role, content, "audio"),
       );
-      scheduleCheckpointRef.current();
     };
 
     const onUserStartedSpeaking = () => {
@@ -607,7 +595,9 @@ export function useDeepgramSession({
 
   useEffect(() => {
     return () => {
-      void persistSnapshotRef.current("disconnected");
+      if (!intentionalEndRef.current && !isFinalizingRef.current) {
+        void persistSnapshotRef.current("disconnected");
+      }
       closedRef.current = true;
       clearTimer();
       clearThinkingStatus();

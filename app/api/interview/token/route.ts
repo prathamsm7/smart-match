@@ -36,8 +36,6 @@ export async function POST(req: Request) {
           userId: true,
           status: true,
           transcript: true,
-          activeElapsedSeconds: true,
-          snapshotRevision: true,
           lastSnapshotAt: true,
           disconnectedAt: true,
           startedAt: true,

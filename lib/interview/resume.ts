@@ -12,19 +12,31 @@ export type InterviewResumeMessage = {
 export type InterviewResumeState = {
   messages: InterviewResumeMessage[];
   activeElapsedSeconds: number;
-  snapshotRevision: number;
   resumeDeadline: string | null;
 };
 
 type InterviewResumeSource = {
   status: string;
   transcript: unknown;
-  activeElapsedSeconds: number;
-  snapshotRevision: number;
   lastSnapshotAt: Date | null;
   disconnectedAt: Date | null;
   startedAt: Date | null;
 };
+
+export function getActiveInterviewElapsedSeconds(
+  interview: Pick<
+    InterviewResumeSource,
+    "startedAt" | "disconnectedAt"
+  >,
+  now = new Date(),
+): number {
+  if (!interview.startedAt) return 0;
+  const endedAt = interview.disconnectedAt ?? now;
+  return Math.max(
+    0,
+    Math.floor((endedAt.getTime() - interview.startedAt.getTime()) / 1000),
+  );
+}
 
 export function normalizeInterviewTranscript(
   transcript: unknown,
@@ -81,7 +93,8 @@ export function getInterviewResumeEligibility(
   | { allowed: false; reason: string; status: number } {
   const maxDurationSeconds =
     runtimeConfig?.maxDurationSeconds ?? WRAP_UP_AFTER_SEC;
-  if (interview.activeElapsedSeconds >= maxDurationSeconds) {
+  const activeElapsedSeconds = getActiveInterviewElapsedSeconds(interview, now);
+  if (activeElapsedSeconds >= maxDurationSeconds) {
     return {
       allowed: false,
       reason: "Interview time has expired.",
@@ -104,7 +117,7 @@ export function getInterviewResumeEligibility(
 
   return {
     allowed: true,
-    remainingSeconds: maxDurationSeconds - interview.activeElapsedSeconds,
+    remainingSeconds: maxDurationSeconds - activeElapsedSeconds,
     resumeDeadline,
   };
 }
@@ -117,7 +130,7 @@ export function buildInterviewResumeState(
   const messages = normalizeInterviewTranscript(interview.transcript);
   if (
     messages.length === 0 &&
-    interview.activeElapsedSeconds === 0 &&
+    !interview.startedAt &&
     interview.lastSnapshotAt === null &&
     interview.disconnectedAt === null
   ) {
@@ -134,9 +147,8 @@ export function buildInterviewResumeState(
     messages,
     activeElapsedSeconds: Math.min(
       maxDurationSeconds,
-      Math.max(0, Math.floor(interview.activeElapsedSeconds)),
+      getActiveInterviewElapsedSeconds(interview),
     ),
-    snapshotRevision: Math.max(0, interview.snapshotRevision),
     resumeDeadline: resumeDeadline?.toISOString() ?? null,
   };
 }
