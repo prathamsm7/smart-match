@@ -18,13 +18,14 @@ const MIC_SILENT_LEVEL = 0.02;
 type UseLiveInterviewOptions = {
   initialUserData?: unknown;
   initialJobData?: unknown;
+  maxDurationSeconds?: number;
 };
 
 export function useLiveInterview(
   interviewId?: string,
   options: UseLiveInterviewOptions = {},
 ) {
-  const { initialUserData, initialJobData } = options;
+  const { initialUserData, initialJobData, maxDurationSeconds } = options;
 
   // Connection & Status
   const [status, setStatus] = useState<ConnectionStatus>("idle");
@@ -428,8 +429,10 @@ export function useLiveInterview(
     const user = userData;
     const job = jobData;
 
-    vapiRef.current.start(buildVapiInterviewAssistant(user, job));
-  }, [userData, jobData]);
+    vapiRef.current.start(
+      buildVapiInterviewAssistant(user, job, { maxDurationSeconds }),
+    );
+  }, [userData, jobData, maxDurationSeconds]);
 
   const endVapiCall = useCallback(() => {
     userRequestedEndRef.current = true;

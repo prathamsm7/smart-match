@@ -17,7 +17,7 @@ type TranscriptPanelProps = {
   isEnding: boolean;
   onTextInputChange: (value: string) => void;
   onSendText: () => void;
-  onDismissWarning: () => void;
+  onDismissWarning?: () => void;
 };
 
 export function TranscriptPanel({
@@ -157,7 +157,7 @@ export function TranscriptPanel({
           <div className="flex items-start gap-2 text-yellow-400 text-sm">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="flex-1">{warning}</span>
-            <button
+            {onDismissWarning && <button
               type="button"
               onClick={onDismissWarning}
               className="text-yellow-300 hover:text-yellow-100 transition-colors"
@@ -165,7 +165,7 @@ export function TranscriptPanel({
               title="Dismiss"
             >
               <X className="w-4 h-4" />
-            </button>
+            </button>}
           </div>
         </div>
       )}

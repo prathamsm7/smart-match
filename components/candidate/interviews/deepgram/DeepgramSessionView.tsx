@@ -8,6 +8,7 @@ import { TranscriptPanel } from "./TranscriptPanel";
 import { EndInterviewDialog } from "./EndInterviewDialog";
 import { resolveInterviewTurn } from "./interviewTurn";
 import type { InterviewResumeState } from "@/lib/interview/resume";
+import type { InterviewRuntimeConfig } from "@/lib/interview/runtimeConfig";
 
 type DeepgramSessionViewProps = {
   interviewId: string;
@@ -15,6 +16,7 @@ type DeepgramSessionViewProps = {
   setBootstrapWarning: (warning: string | null) => void;
   micAllowed: boolean | null;
   resumeState: InterviewResumeState | null;
+  runtimeConfig: InterviewRuntimeConfig;
 };
 
 export function DeepgramSessionView({
@@ -23,6 +25,7 @@ export function DeepgramSessionView({
   setBootstrapWarning,
   micAllowed,
   resumeState,
+  runtimeConfig,
 }: DeepgramSessionViewProps) {
   const {
     status,
@@ -57,6 +60,7 @@ export function DeepgramSessionView({
     setBootstrapWarning,
     micAllowed,
     resumeState,
+    runtimeConfig,
   });
 
   const [showEndConfirm, setShowEndConfirm] = useState(false);

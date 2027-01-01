@@ -42,13 +42,17 @@ LLAMA_CLOUD_API_KEY=your_llama_cloud_api_key
 UPSTASH_REDIS_REST_URL=https://your-instance.upstash.io
 UPSTASH_REDIS_REST_TOKEN=your_upstash_token
 
-# vapi (default) or deepgram
-NEXT_PUBLIC_INTERVIEW_PROVIDER=vapi
+# Vapi credentials (provider is selected in the runtime Blob)
 NEXT_PUBLIC_VAPI_API_KEY=your_vapi_public_key
 
-# Required when NEXT_PUBLIC_INTERVIEW_PROVIDER=deepgram.
+# Required when voiceProvider is deepgram in the runtime Blob.
 # The key needs Member permission so POST /v1/auth/grant succeeds.
 # DEEPGRAM_API_KEY=your_deepgram_member_api_key
+
+# Vercel Blob runtime config (server-only)
+BLOB_STORE_ID=store_your_blob_store_id
+BLOB_READ_WRITE_TOKEN=your_blob_read_write_token
+INTERVIEW_RUNTIME_CONFIG_PATH=interview-runtime-config.json
 
 # Billing (optional for local interview work)
 # STRIPE_SECRET_KEY=
@@ -74,7 +78,17 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Interviews
 
-`NEXT_PUBLIC_INTERVIEW_PROVIDER=deepgram` uses the Voice Agent in the browser. The server loads agent settings from `POST /api/interview/deepgram/session` and mints a short-lived token from `POST /api/interview/token`. The API key stays on the server.
+When the runtime Blob selects `voiceProvider: "deepgram"`, the server loads the
+Voice Agent settings from `POST /api/interview/deepgram/session` and mints a
+short-lived token from `POST /api/interview/token`. The API key stays on the
+server.
+
+Interview provider, models, and timing values are loaded server-side from the
+private Blob at `INTERVIEW_RUNTIME_CONFIG_PATH`. The Blob is validated and
+cached for 30 seconds, so configuration changes apply to new sessions without
+a code deployment. Existing sessions keep the values captured when they start.
+Do not put API keys or other secrets in the JSON; Blob credentials stay in the
+server environment and the JSON is never fetched by the browser.
 
 Leaving the variable unset, or setting it to `vapi`, uses the Vapi web SDK.
 

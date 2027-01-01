@@ -6,6 +6,7 @@ import type {
   InterviewJobProfile,
 } from "@/lib/deepgram";
 import { getInterviewResumeEligibility } from "./resume";
+import { loadInterviewRuntimeConfig } from "./runtimeConfig.server";
 
 export type InterviewSessionProfiles = {
   candidateProfile: InterviewCandidateProfile;
@@ -157,7 +158,11 @@ export async function loadInterviewSession(
       };
     }
     if (interview.status === "IN_PROGRESS") {
-      const resumeEligibility = getInterviewResumeEligibility(interview);
+      const resumeEligibility = getInterviewResumeEligibility(
+        interview,
+        new Date(),
+        await loadInterviewRuntimeConfig(),
+      );
       if (!resumeEligibility.allowed) {
         return {
           ok: false,

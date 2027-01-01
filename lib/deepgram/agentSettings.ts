@@ -14,6 +14,7 @@ import type {
   InterviewJobProfile,
 } from "./types";
 import type { InterviewResumeState } from "@/lib/interview/resume";
+import type { InterviewRuntimeConfig } from "@/lib/interview/runtimeConfig";
 
 /**
  * Flux speech-to-text, tuned so a thinking pause is not the end of the turn.
@@ -92,13 +93,17 @@ export function buildInterviewAgentSettings(
   job: InterviewJobProfile,
   roleQuestions?: string[],
   resumeState?: InterviewResumeState | null,
+  runtimeConfig?: InterviewRuntimeConfig,
 ): AgentSettingsObject {
+  console.log("\n\n config \n\n",runtimeConfig)
+  const maxDurationSeconds =
+    runtimeConfig?.maxDurationSeconds ?? WRAP_UP_AFTER_SEC;
   const prompt = buildInterviewerPrompt(user, job, {
     roleQuestions,
     resumeContext: resumeState
       ? {
           remainingSeconds:
-            WRAP_UP_AFTER_SEC - resumeState.activeElapsedSeconds,
+            maxDurationSeconds - resumeState.activeElapsedSeconds,
         }
       : undefined,
   });
@@ -119,23 +124,33 @@ export function buildInterviewAgentSettings(
       // SDK types lag Flux EOT and keyterm fields.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       provider: {
-        ...INTERVIEW_LISTEN_PROVIDER,
+        ...(runtimeConfig
+          ? {
+              type: runtimeConfig.listen.provider,
+              model: runtimeConfig.listen.model,
+              version: runtimeConfig.listen.version,
+              eot_threshold: runtimeConfig.listen.eotThreshold,
+              eot_timeout_ms: runtimeConfig.listen.eotTimeoutMs,
+            }
+          : INTERVIEW_LISTEN_PROVIDER),
         ...(keyterms.length > 0 ? { keyterms } : {}),
       } as any,
     },
     think: {
       provider: {
-        type: DEEPGRAM_MANAGED_THINK_MODEL_PROVIDER || "google",
-        model: DEEPGRAM_MANAGED_THINK_MODEL || "gemini-3.8-flash",
+        type:
+          runtimeConfig?.think.provider ||
+          DEEPGRAM_MANAGED_THINK_MODEL_PROVIDER,
+        model: runtimeConfig?.think.model || DEEPGRAM_MANAGED_THINK_MODEL,
       },
       prompt,
       functions: [END_INTERVIEW_FUNCTION],
     },
     speak: {
       provider: {
-        type: "deepgram",
-        version: "v2",
-        model: "flux-priya-en",
+        type: runtimeConfig?.speak.provider ?? "deepgram",
+        version: runtimeConfig?.speak.version ?? "v2",
+        model: runtimeConfig?.speak.model ?? "flux-priya-en",
         expressivity: 0,
       },
     },

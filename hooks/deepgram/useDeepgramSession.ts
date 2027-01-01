@@ -14,12 +14,11 @@ import { interviewsService } from "@/lib/services";
 import { useInterviewMic } from "@/components/candidate/interviews/deepgram/interviewMicrophone";
 import type { ChatMessage } from "@/components/candidate/interviews/types";
 import {
-  INTERVIEW_RESUME_WINDOW_MS,
   type InterviewResumeState,
 } from "@/lib/interview/resume";
+import type { InterviewRuntimeConfig } from "@/lib/interview/runtimeConfig";
 import {
   END_INTERVIEW_FUNCTION_NAME,
-  WRAP_UP_AFTER_SEC,
   describeDeepgramError,
   mapAgentStateToConnectionStatus,
   appendConversationFragment,
@@ -37,6 +36,7 @@ export type DeepgramSessionArgs = {
   setBootstrapWarning: (warning: string | null) => void;
   micAllowed: boolean | null;
   resumeState: InterviewResumeState | null;
+  runtimeConfig: InterviewRuntimeConfig;
 };
 
 function delay(ms: number) {
@@ -53,6 +53,7 @@ export function useDeepgramSession({
   setBootstrapWarning,
   micAllowed,
   resumeState,
+  runtimeConfig,
 }: DeepgramSessionArgs) {
   const router = useRouter();
   const [textInput, setTextInput] = useState("");
@@ -298,7 +299,7 @@ export function useDeepgramSession({
       ) {
         setResumeExpired(true);
         setSessionWarning(
-          "The 15-minute resume window has expired. This interview cannot be resumed.",
+          `The ${runtimeConfig.resumeWindowSeconds / 60}-minute resume window has expired. This interview cannot be resumed.`,
         );
         try {
           stop();
@@ -342,12 +343,13 @@ export function useDeepgramSession({
         return;
       }
       clearThinkingStatus();
-      const deadline = Date.now() + INTERVIEW_RESUME_WINDOW_MS;
+      const deadline =
+        Date.now() + runtimeConfig.resumeWindowSeconds * 1000;
       setResumeDeadline(deadline);
       resumeDeadlineRef.current = deadline;
       setResumeExpired(false);
       setSessionWarning(
-        "Connection lost. Your place was saved; click Connect within 15 minutes to resume.",
+        `Connection lost. Your place was saved; click Connect within ${runtimeConfig.resumeWindowSeconds / 60} minutes to resume.`,
       );
       void persistSnapshotRef.current("disconnected");
     };
@@ -455,6 +457,7 @@ export function useDeepgramSession({
     getInputVolume,
     clearThinkingStatus,
     stop,
+    runtimeConfig.resumeWindowSeconds,
   ]);
 
   useAgentClientTool(END_INTERVIEW_FUNCTION_NAME, async (fn) => {
@@ -558,7 +561,7 @@ export function useDeepgramSession({
 
     timerIntervalRef.current = setInterval(() => {
       const next = Math.min(
-        WRAP_UP_AFTER_SEC,
+        runtimeConfig.maxDurationSeconds,
         startingElapsed + Math.floor((Date.now() - connectedAt) / 1000),
       );
       elapsedSecondsRef.current = next;
@@ -566,7 +569,12 @@ export function useDeepgramSession({
     }, 1000);
 
     return () => clearTimer();
-  }, [state, startTime, clearTimer]);
+  }, [
+    state,
+    startTime,
+    clearTimer,
+    runtimeConfig.maxDurationSeconds,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -588,14 +596,14 @@ export function useDeepgramSession({
       setResumeExpired(expired);
       if (expired) {
         setSessionWarning(
-          "The 15-minute resume window has expired. This interview cannot be resumed.",
+          `The ${runtimeConfig.resumeWindowSeconds / 60}-minute resume window has expired. This interview cannot be resumed.`,
         );
       }
     };
     updateExpiry();
     const timer = setInterval(updateExpiry, 1000);
     return () => clearInterval(timer);
-  }, [resumeDeadline]);
+  }, [resumeDeadline, runtimeConfig.resumeWindowSeconds]);
 
   useEffect(() => {
     return () => {
@@ -616,7 +624,7 @@ export function useDeepgramSession({
     if (
       wrapUpSignaledRef.current ||
       state !== "connected" ||
-      elapsedSeconds < WRAP_UP_AFTER_SEC ||
+      elapsedSeconds < runtimeConfig.maxDurationSeconds ||
       isFinalizingRef.current
     ) {
       return;
@@ -643,7 +651,12 @@ export function useDeepgramSession({
       "We've reached the interview time limit. Before we finish, is there anything you'd like to add?",
       "interrupt",
     );
-  }, [elapsedSeconds, state, session]);
+  }, [
+    elapsedSeconds,
+    state,
+    session,
+    runtimeConfig.maxDurationSeconds,
+  ]);
 
   const connectSession = useCallback(async () => {
     if (
@@ -661,11 +674,11 @@ export function useDeepgramSession({
     ) {
       setResumeExpired(true);
       setSessionWarning(
-        "The 15-minute resume window has expired. This interview cannot be resumed.",
+        `The ${runtimeConfig.resumeWindowSeconds / 60}-minute resume window has expired. This interview cannot be resumed.`,
       );
       return;
     }
-    if (elapsedSecondsRef.current >= WRAP_UP_AFTER_SEC) {
+    if (elapsedSecondsRef.current >= runtimeConfig.maxDurationSeconds) {
       setSessionWarning("The interview time limit has been reached.");
       return;
     }
@@ -693,7 +706,17 @@ export function useDeepgramSession({
     } finally {
       isConnectingRef.current = false;
     }
-  }, [status, state, endCall, start, stop, setBootstrapWarning, isEnding]);
+  }, [
+    status,
+    state,
+    endCall,
+    start,
+    stop,
+    setBootstrapWarning,
+    isEnding,
+    runtimeConfig.maxDurationSeconds,
+    runtimeConfig.resumeWindowSeconds,
+  ]);
 
   const toggleMic = useCallback(() => {
     if (isEnding) return;
@@ -727,7 +750,10 @@ export function useDeepgramSession({
     dismissWarning,
     startTime,
     elapsedSeconds,
-    remainingSeconds: Math.max(0, WRAP_UP_AFTER_SEC - elapsedSeconds),
+    remainingSeconds: Math.max(
+      0,
+      runtimeConfig.maxDurationSeconds - elapsedSeconds,
+    ),
     resumeExpired,
     micAllowed,
     textInput,

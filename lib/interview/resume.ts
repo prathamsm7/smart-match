@@ -1,6 +1,5 @@
 import { WRAP_UP_AFTER_SEC } from "@/lib/deepgram/constants";
-
-export const INTERVIEW_RESUME_WINDOW_MS = 15 * 60 * 1000;
+import type { InterviewRuntimeConfig } from "./runtimeConfig";
 
 export type InterviewResumeMessage = {
   role: "user" | "assistant";
@@ -65,20 +64,24 @@ export function getInterviewResumeDeadline(
     InterviewResumeSource,
     "disconnectedAt"
   >,
+  resumeWindowSeconds = 15 * 60,
 ): Date | null {
   if (!interview.disconnectedAt) return null;
   return new Date(
-    interview.disconnectedAt.getTime() + INTERVIEW_RESUME_WINDOW_MS,
+    interview.disconnectedAt.getTime() + resumeWindowSeconds * 1000,
   );
 }
 
 export function getInterviewResumeEligibility(
   interview: InterviewResumeSource,
   now = new Date(),
+  runtimeConfig?: InterviewRuntimeConfig,
 ):
   | { allowed: true; remainingSeconds: number; resumeDeadline: Date | null }
   | { allowed: false; reason: string; status: number } {
-  if (interview.activeElapsedSeconds >= WRAP_UP_AFTER_SEC) {
+  const maxDurationSeconds =
+    runtimeConfig?.maxDurationSeconds ?? WRAP_UP_AFTER_SEC;
+  if (interview.activeElapsedSeconds >= maxDurationSeconds) {
     return {
       allowed: false,
       reason: "Interview time has expired.",
@@ -86,25 +89,29 @@ export function getInterviewResumeEligibility(
     };
   }
 
-  const resumeDeadline = getInterviewResumeDeadline(interview);
+  const resumeDeadline = getInterviewResumeDeadline(
+    interview,
+    runtimeConfig?.resumeWindowSeconds,
+  );
   if (resumeDeadline && now >= resumeDeadline) {
     return {
       allowed: false,
       reason:
-        "The 15-minute resume window has expired. This interrupted interview can no longer be resumed.",
+        "The resume window has expired. This interrupted interview can no longer be resumed.",
       status: 409,
     };
   }
 
   return {
     allowed: true,
-    remainingSeconds: WRAP_UP_AFTER_SEC - interview.activeElapsedSeconds,
+    remainingSeconds: maxDurationSeconds - interview.activeElapsedSeconds,
     resumeDeadline,
   };
 }
 
 export function buildInterviewResumeState(
   interview: InterviewResumeSource,
+  runtimeConfig?: InterviewRuntimeConfig,
 ): InterviewResumeState | null {
   if (interview.status !== "IN_PROGRESS") return null;
   const messages = normalizeInterviewTranscript(interview.transcript);
@@ -116,12 +123,17 @@ export function buildInterviewResumeState(
   ) {
     return null;
   }
-  const resumeDeadline = getInterviewResumeDeadline(interview);
+  const resumeDeadline = getInterviewResumeDeadline(
+    interview,
+    runtimeConfig?.resumeWindowSeconds,
+  );
+  const maxDurationSeconds =
+    runtimeConfig?.maxDurationSeconds ?? WRAP_UP_AFTER_SEC;
 
   return {
     messages,
     activeElapsedSeconds: Math.min(
-      WRAP_UP_AFTER_SEC,
+      maxDurationSeconds,
       Math.max(0, Math.floor(interview.activeElapsedSeconds)),
     ),
     snapshotRevision: Math.max(0, interview.snapshotRevision),

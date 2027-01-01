@@ -1,13 +1,13 @@
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth";
-import { WRAP_UP_AFTER_SEC } from "@/lib/deepgram/constants";
 import { prisma } from "@/lib/prisma";
 import redisClient from "@/lib/redisClient";
 import {
   getInterviewResumeEligibility,
   normalizeInterviewTranscript,
 } from "@/lib/interview/resume";
+import { loadInterviewRuntimeConfig } from "@/lib/interview/runtimeConfig.server";
 
 const TTL_SECONDS = 6 * 60 * 60;
 
@@ -16,6 +16,7 @@ type ConnectionState = "connected" | "disconnected";
 
 export async function POST(req: Request) {
   try {
+    const runtimeConfig = await loadInterviewRuntimeConfig();
     const { user: dbUser, error: authError } = await authenticateRequest();
     if (authError || !dbUser) {
       return NextResponse.json(
@@ -69,7 +70,10 @@ export async function POST(req: Request) {
 
     const elapsedInput = Number(body.activeElapsedSeconds);
     const requestedElapsedSeconds = Number.isFinite(elapsedInput)
-      ? Math.min(WRAP_UP_AFTER_SEC, Math.max(0, Math.floor(elapsedInput)))
+      ? Math.min(
+          runtimeConfig.maxDurationSeconds,
+          Math.max(0, Math.floor(elapsedInput)),
+        )
       : interview.activeElapsedSeconds;
     const activeElapsedSeconds = Math.max(
       interview.activeElapsedSeconds,
@@ -102,7 +106,11 @@ export async function POST(req: Request) {
       connectionState === "connected" &&
       interview.status === "IN_PROGRESS"
     ) {
-      const eligibility = getInterviewResumeEligibility(interview);
+      const eligibility = getInterviewResumeEligibility(
+        interview,
+        new Date(),
+        runtimeConfig,
+      );
       if (!eligibility.allowed) {
         return NextResponse.json(
           { success: false, error: eligibility.reason },

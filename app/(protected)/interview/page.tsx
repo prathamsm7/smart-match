@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { DeepgramLiveInterviewUI } from "@/components/candidate/interviews/deepgram";
 import { LiveInterviewUI } from "@/components/candidate/interviews/LiveInterviewUI";
-import { getInterviewVoiceProvider } from "@/lib/interview/provider";
 import { loadInterviewSession } from "@/lib/interview/loadSession";
 import { buildInterviewResumeState } from "@/lib/interview/resume";
+import { loadInterviewRuntimeConfig } from "@/lib/interview/runtimeConfig.server";
 
 function InterviewBlocked({ message }: { message: string }) {
   return (
@@ -44,7 +44,8 @@ export default async function InterviewPage({
   }
 
   const { candidateProfile, jobProfile } = result.data;
-  const voiceProvider = getInterviewVoiceProvider();
+  const runtimeConfig = await loadInterviewRuntimeConfig();
+  const voiceProvider = runtimeConfig.voiceProvider;
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-slate-950 text-white">
@@ -53,13 +54,18 @@ export default async function InterviewPage({
           interviewId={interviewId}
           candidateProfile={candidateProfile}
           jobProfile={jobProfile}
-          resumeState={buildInterviewResumeState(result.data.interview)}
+          resumeState={buildInterviewResumeState(
+            result.data.interview,
+            runtimeConfig,
+          )}
+          runtimeConfig={runtimeConfig}
         />
       ) : (
         <LiveInterviewUI
           interviewId={interviewId}
           initialUserData={candidateProfile}
           initialJobData={jobProfile}
+          runtimeConfig={runtimeConfig}
         />
       )}
     </div>

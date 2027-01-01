@@ -7,11 +7,13 @@ import { InterviewerPanel } from "@/components/candidate/interviews/deepgram/Int
 import { TranscriptPanel } from "@/components/candidate/interviews/deepgram/TranscriptPanel";
 import { EndInterviewDialog } from "@/components/candidate/interviews/deepgram/EndInterviewDialog";
 import { resolveInterviewTurn } from "@/components/candidate/interviews/deepgram/interviewTurn";
+import type { InterviewRuntimeConfig } from "@/lib/interview/runtimeConfig";
 
 interface LiveInterviewUIProps {
   interviewId?: string;
   initialUserData?: unknown;
   initialJobData?: unknown;
+  runtimeConfig: InterviewRuntimeConfig;
 }
 
 /**
@@ -21,6 +23,7 @@ export function LiveInterviewUI({
   interviewId,
   initialUserData,
   initialJobData,
+  runtimeConfig,
 }: LiveInterviewUIProps) {
   const {
     status,
@@ -40,7 +43,11 @@ export function LiveInterviewUI({
     endVapiCall,
     toggleMic,
     sendTextMessage,
-  } = useLiveInterview(interviewId, { initialUserData, initialJobData });
+  } = useLiveInterview(interviewId, {
+    initialUserData,
+    initialJobData,
+    maxDurationSeconds: runtimeConfig.maxDurationSeconds,
+  });
 
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
   const [showEndConfirm, setShowEndConfirm] = useState(false);

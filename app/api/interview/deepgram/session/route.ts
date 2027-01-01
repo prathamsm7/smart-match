@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { buildInterviewAgentSettings } from "@/lib/deepgram/agentSettings";
-import { ROLE_TOPICS_TIMEOUT_MS } from "@/lib/deepgram/constants";
 import { loadInterviewSession } from "@/lib/interview/loadSession";
 import { fetchRoleInterviewQuestions } from "@/lib/interview/webQuestions";
 import { buildInterviewResumeState } from "@/lib/interview/resume";
+import { loadInterviewRuntimeConfig } from "@/lib/interview/runtimeConfig.server";
 
 /**
  * Returns Deepgram agent settings for an authenticated interview session.
@@ -29,13 +29,17 @@ export async function POST(req: Request) {
       );
     }
 
+    const runtimeConfig = await loadInterviewRuntimeConfig();
     const roleQuestions = await Promise.race([
       fetchRoleInterviewQuestions(
         session.data.jobProfile,
         session.data.candidateProfile,
       ),
       new Promise<string[]>((resolve) => {
-        setTimeout(() => resolve([]), ROLE_TOPICS_TIMEOUT_MS);
+        setTimeout(
+          () => resolve([]),
+          runtimeConfig.roleQuestionsTimeoutMs,
+        );
       }),
     ]);
 
@@ -43,7 +47,8 @@ export async function POST(req: Request) {
       session.data.candidateProfile,
       session.data.jobProfile,
       roleQuestions,
-      buildInterviewResumeState(session.data.interview),
+      buildInterviewResumeState(session.data.interview, runtimeConfig),
+      runtimeConfig,
     );
 
     return NextResponse.json({ agent });

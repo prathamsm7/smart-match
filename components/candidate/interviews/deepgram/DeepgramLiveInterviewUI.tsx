@@ -10,12 +10,14 @@ import type {
 import { DeepgramAgentProvider } from "./DeepgramAgentProvider";
 import { DeepgramSessionView } from "./DeepgramSessionView";
 import type { InterviewResumeState } from "@/lib/interview/resume";
+import type { InterviewRuntimeConfig } from "@/lib/interview/runtimeConfig";
 
 type DeepgramLiveInterviewUIProps = {
   interviewId: string;
   candidateProfile: InterviewCandidateProfile;
   jobProfile: InterviewJobProfile;
   resumeState: InterviewResumeState | null;
+  runtimeConfig: InterviewRuntimeConfig;
 };
 
 function FullScreenShell({ children }: { children: ReactNode }) {
@@ -35,6 +37,7 @@ export function DeepgramLiveInterviewUI({
   candidateProfile,
   jobProfile,
   resumeState,
+  runtimeConfig,
 }: DeepgramLiveInterviewUIProps) {
   const bootstrap = useInterviewBootstrap();
 
@@ -74,6 +77,7 @@ export function DeepgramLiveInterviewUI({
         setBootstrapWarning={bootstrap.setWarning}
         micAllowed={bootstrap.micAllowed}
         resumeState={resumeState}
+        runtimeConfig={runtimeConfig}
       />
     </DeepgramAgentProvider>
   );

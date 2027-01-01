@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getInterviewResumeEligibility } from "@/lib/interview/resume";
+import { loadInterviewRuntimeConfig } from "@/lib/interview/runtimeConfig.server";
 
 /**
  * Mint a short-lived Deepgram JWT for browser Voice Agent sessions.
@@ -58,7 +59,11 @@ export async function POST(req: Request) {
         );
       }
       if (interview.status === "IN_PROGRESS") {
-        const eligibility = getInterviewResumeEligibility(interview);
+        const eligibility = getInterviewResumeEligibility(
+          interview,
+          new Date(),
+          await loadInterviewRuntimeConfig(),
+        );
         if (!eligibility.allowed) {
           return NextResponse.json(
             { error: eligibility.reason },

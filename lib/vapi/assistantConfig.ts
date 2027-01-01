@@ -55,11 +55,12 @@ const idleSpeechTimeoutHook = {
 export function buildVapiInterviewAssistant(
   user: InterviewUser,
   job: InterviewJob,
+  options?: { maxDurationSeconds?: number },
 ): VapiInterviewAssistantConfig {
   return {
     name: "Despina Interview",
     silenceTimeoutSeconds: 3600,
-    maxDurationSeconds: 30 * 60,
+    maxDurationSeconds: options?.maxDurationSeconds ?? 30 * 60,
     endCallPhrases: [],
     endCallMessage: "",
     artifactPlan: {
